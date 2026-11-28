@@ -94,13 +94,6 @@ hayiti is a private journal first.
 
 See the [privacy policy](https://hayiti-beta.cocoacoati256.chatgpt.site/privacy.html) for what each service receives.
 
-## What it cannot know
-
-- A day with no photos, no rides and only chain-store charges gives the AI little to place. The charges still appear under the day, ready for what you remember.
-- Photos help only when their location was saved with them.
-- An entry the evidence cannot settle waits under **Visits to confirm** until you decide.
-- Walking distances are estimates.
-
 ## Learn more
 
 - [How hayiti reads your evidence](docs/evidence.md) covers imports, photos, matching, stop order, Google Pins and sharing.
