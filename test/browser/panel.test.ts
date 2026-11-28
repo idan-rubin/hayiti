@@ -800,6 +800,30 @@ await test('lowered in a short, narrow window the sheet shows the trip and its d
   }
 });
 
+await test('a second click on a chosen stop, in the list or on its pin, lets it go', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'again', title: 'Again', start: date, end: date, stops: dayOfStops(date, harbor) });
+    await page.locator('.leaflet-marker-icon').nth(7).waitFor();
+    const chosen = page.locator('#stops .activeStop'), popup = page.locator('.leaflet-popup');
+    for (const [where, control] of [
+      ['row', page.locator('#stops .stopname').filter({ hasText: 'Ferry dock' })],
+      ['pin', page.locator('.leaflet-marker-icon[title^="Ferry dock"]')]
+    ] as const) {
+      await control.click();
+      await popup.filter({ hasText: 'Ferry dock' }).waitFor();
+      assert.equal(await chosen.locator('.stopname').textContent(), 'Ferry dock', `the ${where} chooses the stop`);
+      await control.click();
+      await popup.waitFor({ state: 'detached' });
+      assert.equal(await chosen.count(), 0, `a second click on the ${where} lets the stop go`);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 await test('a stop chosen on the map while a short sheet is lowered is in view once the sheet is raised', async () => {
   const browser = await chromium.launch();
   try {
@@ -899,7 +923,7 @@ await test('returning to a lowered sheet makes room for the stop focused in land
       await hostTrip(page, { id: 'turn', title: 'Turning', start: date, end: date, stops: dayOfStops(date, harbor) });
       for (const selector of ['#stops .stop:first-child .stopname', '#stops .stop:last-child .stopname']) {
         await lowerSheet(page);
-        await page.locator('.leaflet-marker-icon[title^="Ferry dock"]').click();
+        if (!await page.locator('#stops .activeStop').count()) await page.locator('.leaflet-marker-icon[title^="Ferry dock"]').click();
         await page.setViewportSize({ width: 844, height: 390 });
         assert.ok(await chosenShows(page));
         await page.locator(selector).focus();
