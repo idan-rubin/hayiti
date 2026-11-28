@@ -552,6 +552,12 @@ await test('the resting sheet keeps one height as the days turn and shows the li
       });
       assert.equal(underFinger, 'dayStats', `${lang}: the foot of the walking summary opens the walk, not the shortcut under it`);
       const note = page.locator('#dayNote'), firstVisit = visits.nth(1);
+      const noteSpansControls = await firstVisit.evaluate(row => {
+        const note = row.querySelector('.meta:last-child')!.getBoundingClientRect();
+        const controls = row.querySelector('.tools')!.getBoundingClientRect();
+        return note.top >= controls.bottom && note.left <= controls.left + 1 && note.right >= controls.right - 1;
+      });
+      assert.ok(noteSpansControls, `${lang}: the long stop note uses the space below the reorder buttons`);
       const noteLeads = () => note.evaluate(element =>
         element.getBoundingClientRect().bottom <= document.getElementById('stops')!.getBoundingClientRect().top + 1);
       const resting = await rowHeights();

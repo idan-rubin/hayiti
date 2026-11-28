@@ -346,7 +346,7 @@ main > .listcard { flex: 1 1 auto; display: flex; flex-direction: column; min-he
 .listbody { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain }
 ol { margin: 0; padding: 0 8px 8px; list-style: none }
 .stop {
-  position: relative; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: start; gap: 10px;
+  position: relative; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); align-items: start; gap: 10px;
   padding: 9px 8px; border-radius: var(--radius);
 }
 /* A line joins the numbers the way the route joins the pins. */
@@ -357,12 +357,12 @@ ol { margin: 0; padding: 0 8px 8px; list-style: none }
 }
 .num {
   position: relative; z-index: 1; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0;
-  border-radius: 50%; background: var(--wash); color: var(--pine); font-size: var(--small); font-weight: 700;
+  border-radius: 50%; background: var(--wash); color: var(--pine); font-size: var(--small); font-weight: 700; pointer-events: none;
 }
-.num { pointer-events: none }
 .activeStop .num { background: var(--pine); color: var(--white) }
+.stop-heading { display: flow-root }
 .stopname {
-  min-height: 0; padding: 0; border: 0; background: none;
+  min-height: 0; max-width: 100%; padding: 0; border: 0; background: none; overflow-wrap: anywhere;
   color: var(--ink); font-weight: 620; line-height: 1.3; text-align: start;
 }
 button.stopname:hover { background: none }
@@ -372,7 +372,7 @@ button.stopname:hover { background: none }
 }
 .meta { margin-top: 2px; font-size: var(--small); line-height: 1.4; overflow-wrap: anywhere }
 .src { color: var(--muted); font-size: var(--small) }
-.tools { position: relative; z-index: 2; display: flex; align-items: start; gap: 2px }
+.tools { float: inline-end; position: relative; z-index: 2; display: flex; gap: 2px; margin-inline-start: .5rem }
 .stop-grip {
   display: grid; place-items: center; width: 1.75rem; height: 1.75rem;
   color: var(--muted); cursor: grab; touch-action: none; user-select: none;

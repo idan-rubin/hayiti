@@ -520,7 +520,9 @@ function appendStopRow(s: Stop, i: number, list: Stop[], number: string) {
   const open = button(name, () => reveal(s.id, 'pin'));
   open.className = 'stopname';
   open.setAttribute('aria-label', ui('Show on map: ', 'הצגה במפה: ') + name);
-  col.append(open);
+  const heading = dom('div', undefined, 'stop-heading');
+  heading.append(open);
+  col.append(heading);
   const hints = [s.time, s.address, s.band, s.approx ? t('מיקום משוער') : ''].filter(Boolean);
   col.append(dom('div', hints.join(' · '), 'meta'));
   const evidence = [...(s.sources || []).map(k => t(label[k])), s.count ? quantity(s.count, ' חיובים', 'charge', 'charges') : '', s.photos?.length ? quantity(s.photos.length, ' תמונות', 'photo', 'photos') : ''].filter(Boolean).join(' · ');
@@ -543,7 +545,8 @@ function appendStopRow(s: Stop, i: number, list: Stop[], number: string) {
       actions.append(b);
     }
   }
-  li.append(col, actions);
+  if (actions.childElementCount) col.prepend(actions);
+  li.append(col);
   $('stops').append(li);
 }
 // On the whole-trip map every day has its own color, so pins that share a number can be told apart.
