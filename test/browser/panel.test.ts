@@ -35,18 +35,29 @@ const sheetSettled = (page: Page) => page.waitForFunction(() => {
   return Math.abs(sheet.height - parseFloat(document.documentElement.style.getPropertyValue('--sheet'))) < 1;
 });
 
-// A real touch, which the page hears as pointer events. Its moves come a frame apart, as a finger's do.
+// A real touch, which the page hears as pointer events. Each event is stamped a frame after the last,
+// so a flick has the speed the test gives it however busy the machine is.
 async function finger(page: Page) {
   const session = await page.context().newCDPSession(page);
+  let stamp = 0;
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: [x: number, y: number]) =>
-    session.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+    session.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [], timestamp: stamp += .016 });
   return {
-    down: (x: number, y: number) => touch('touchStart', [x, y]),
+    down(x: number, y: number) {
+      stamp = Date.now() / 1000;
+      return touch('touchStart', [x, y]);
+    },
     async move(x: number, from: number, to: number, steps: number) {
       for (let step = 1; step <= steps; step++) {
         await touch('touchMove', [x, from + (to - from) * step / steps]);
-        await page.waitForTimeout(16);
+        // The browser reports one move a frame.
+        await page.evaluate(() => new Promise(requestAnimationFrame));
       }
+    },
+    /** The finger stays where it is, so the sheet is let go with no speed. */
+    async rest() {
+      await page.waitForTimeout(150);
+      stamp = Date.now() / 1000;
     },
     up: () => touch('touchEnd')
   };
@@ -918,6 +929,8 @@ await test('a drag that leaves a short sheet lowered keeps the stop it will show
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 12, { steps: 4 });
+    // Held still, so this is a short drag and not a flick.
+    await page.waitForTimeout(150);
     await page.mouse.up();
     await sheetSettled(page);
     assert.equal(await page.locator('body').getAttribute('data-sheet'), 'peek');
@@ -1155,7 +1168,7 @@ await test('a finger moves the sheet by its handle or by the trip name, and the 
     assert.ok(Math.abs((await edges(page, '.toolbar')).bottom - 664) <= 1, 'the day\'s actions stay on the edge of the screen');
     await touch.move(60, y - 110, y - 60, 5);
     assert.equal((await edges(page, '#panel')).height, lifted.height, 'the moving sheet is laid out once');
-    await page.waitForTimeout(150);
+    await touch.rest();
     await touch.up();
     await atRest(page, 'half');
     assert.deepEqual(await edges(page, '#panel'), rest, 'let go nearer the height it left, the sheet rests there again');
@@ -1165,7 +1178,7 @@ await test('a finger moves the sheet by its handle or by the trip name, and the 
     await touch.move(60, y, y - 165, 1);
     const jumped = rest.top - (await edges(page, '#panel')).top;
     assert.ok(Math.abs(jumped - 155) <= 1, `a single long move takes the sheet as far, less the allowance for a tap: ${jumped}px`);
-    await page.waitForTimeout(150);
+    await touch.rest();
     await touch.up();
     await atRest(page, 'full');
     await restSheet(page, 'half');
@@ -1178,7 +1191,7 @@ await test('a finger moves the sheet by its handle or by the trip name, and the 
     await touch.down(195, grip.top + 10);
     await touch.move(195, grip.top + 10, grip.top + 70, 6);
     assert.equal(await mapHidden(), false);
-    await page.waitForTimeout(150);
+    await touch.rest();
     await touch.up();
     await atRest(page, 'full');
     assert.equal(await mapHidden(), true);
@@ -1237,7 +1250,7 @@ await test('a tap raises the sheet though the finger strays, on the handle or on
     const y = (await edges(page, '#sheetHandle')).top + 10;
     await touch.down(195, y);
     await touch.move(195, y, y - 40, 8);
-    await page.waitForTimeout(150);
+    await touch.rest();
     await touch.up();
     await atRest(page, 'half');
     await page.locator('#sheetHandle').press('Enter');
@@ -1270,7 +1283,7 @@ await test('stops scrolled to their end keep their place while the sheet is move
     await touch.move(195, y, y - 70, 7);
     assert.ok(Math.abs(await below() - held) <= 1, 'the stops ride with the sheet');
     await touch.move(195, y - 70, y, 7);
-    await page.waitForTimeout(150);
+    await touch.rest();
     await touch.up();
     await atRest(page, 'half');
     assert.equal(await list.evaluate(element => element.scrollTop), scrolled, 'the list is where it was scrolled to');
@@ -1328,7 +1341,7 @@ await test('a finger on a rising sheet stops it there, and the sheet then follow
     await touch.move(60, 130, 290, 10);
     const followed = await top() - held;
     assert.ok(Math.abs(followed - 150) <= 1, `caught, the sheet comes down with the finger: ${followed}px`);
-    await page.waitForTimeout(150);
+    await touch.rest();
     await touch.up();
     await atRest(page, 'half');
   } finally {

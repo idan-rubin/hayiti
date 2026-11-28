@@ -11,7 +11,7 @@ export const sheetLayout = '(max-width: 559px), (max-width: 820px) and (min-heig
 const slop = 10;
 // The rate, per millisecond, of the critically damped spring that brings the sheet to rest.
 const spring = .02;
-// A flick sends the sheet to the height its speed would carry it to in this many milliseconds.
+// A flick sends the sheet toward the height its speed would carry it to in this many milliseconds.
 const carry = 250;
 
 interface SheetParts {
@@ -192,7 +192,11 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
     const recent = trail.filter(([time]) => event.timeStamp - time < 100);
     const span = recent.length > 1 ? recent.at(-1)![0] - recent[0][0] : 0;
     const speed = span ? (recent[0][1] - recent.at(-1)![1]) / span : 0;
-    const all = heights(), aim = showing() + speed * carry;
+    const all = heights(), shown = showing(), stops = order.map(name => all[name]);
+    // A flick carries the sheet no further than the next height on its way.
+    const aim = speed > 0
+      ? Math.min(shown + speed * carry, ...stops.filter(height => height > shown), all.full)
+      : Math.max(shown + speed * carry, ...stops.filter(height => height < shown), all.peek);
     settle(order.reduce((best, next) => Math.abs(all[next] - aim) < Math.abs(all[best] - aim) ? next : best), speed);
   }
   panel.addEventListener('pointerup', release);
