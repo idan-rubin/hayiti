@@ -212,27 +212,43 @@ nav > * { min-height: var(--bar); border-color: transparent; border-radius: var(
 nav a { display: inline-flex; align-items: center }
 nav .icon { width: var(--bar) }
 .header-short { display: none }
-#languageSwitch {
-  appearance: none; padding: .4rem 1.9rem .4rem .85rem;
-  background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23153f36' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right .75rem center;
-  color: var(--pine); font-size: var(--body); font-weight: 560; white-space: nowrap; cursor: pointer;
-}
-#languageSwitch:hover { background-color: var(--wash) }
 #menu {
   position: fixed; inset: auto; inset-block-start: calc(var(--edge) + var(--bar) + 6px); inset-inline-end: var(--edge);
-  min-width: 13rem; margin: 0; padding: 6px;
+  min-width: 15rem; margin: 0; padding: 6px;
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); color: var(--ink);
 }
 #menu:popover-open { display: grid; gap: 2px }
-/* Each row of the menu is tall enough for a fingertip. */
-#menu button { width: 100%; min-height: 2.75rem; border-color: transparent; background: transparent; text-align: start }
-#menu button:hover { background: var(--wash) }
-#menu .map-style {
-  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px;
-  min-height: 2.75rem; padding-inline: .8rem 2px; color: var(--pine); font-size: var(--body); font-weight: 560;
-  margin: 0 0 2px; padding-block-end: 4px; border-block-end: 1px solid var(--line);
+#menu > :is(button, label) {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 2.75rem; margin: 0; padding-block: 2px; padding-inline: .8rem .5rem;
+  border-color: transparent; background: transparent;
+  color: var(--pine); font-size: var(--body); font-weight: 560; text-align: start;
 }
-#menu .map-style select { width: auto; min-height: 2.25rem; padding: .4rem .8rem; color: var(--pine); font-weight: 560; cursor: pointer }
+#menu > label { margin-inline: 1px }
+#menu > button:hover, #menu select:hover { background-color: var(--wash) }
+#menu svg { flex: none; margin-inline-end: .35rem; color: var(--muted) }
+[dir=rtl] #logout svg { scale: -1 1 }
+#menu select {
+  appearance: none; width: auto; min-width: 7.25rem; min-height: 2.25rem; padding-block: .4rem; padding-inline: .8rem 2rem;
+  background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%234f665c' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right .7rem center;
+  align-items: center; color: inherit; font-weight: inherit; cursor: pointer;
+}
+[dir=rtl] #menu select { background-position: left .7rem center }
+@supports (appearance: base-select) {
+  #menu select, #menu ::picker(select) { appearance: base-select }
+  #menu select::picker-icon { display: none }
+  #menu ::picker(select) {
+    margin-block: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--paper); box-shadow: var(--shadow);
+  }
+  #menu option { min-height: 2.75rem; padding-inline: .7rem; border-radius: var(--radius-s); font-weight: 560 }
+  #menu option:is(:hover, :focus-visible) { background: var(--wash) }
+  #menu option::checkmark { color: var(--leaf) }
+}
+#wholeTrip i { flex: none; width: 2.5rem; padding: 1px; border: 1px solid transparent; border-radius: var(--pill); background: var(--handle) }
+#wholeTrip i::before { content: ''; display: block; width: 0; border: .625rem solid var(--white); border-radius: 50%; box-shadow: var(--shadow-s) }
+#wholeTrip[aria-checked=true] i { background: var(--leaf) }
+#wholeTrip[aria-checked=true] i::before { margin-inline-start: auto }
 .beta-links {
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; padding: .55rem .8rem .3rem;
   border-top: 1px solid var(--line); color: var(--muted); font-size: var(--small);
@@ -460,8 +476,6 @@ body.no-trip main { inset-block-end: auto; max-height: calc(100% - var(--edge) *
 .trip-overview :is(#add, #organize, .day-summary) { display: none }
 body.route-copy :is(#export, .top .actions, .toolbar, .stop .tools) { display: none }
 body.hosted-view :is(#share, #login, #export, .beta-links, #other) { display: none }
-body.hosted-view:not(.route-ready) #menuButton { display: none }
-body.hosted-view #menu .map-style { margin: 0; padding-block-end: 0; border: 0 }
 body.hosted-view:not(.route-ready) main > :not(#status, #routeGone) { display: none }
 body.hosted-view:not(.route-ready) #status { display: block; margin: 0; padding: 16px; font-size: var(--lead); text-align: center }
 body.hosted-view:not(.route-ready):has(#routeGone:not([hidden])) #status { display: none }
@@ -544,7 +558,6 @@ label input, label textarea, label select { width: 100%; font-size: var(--body) 
   nav > * { padding-inline: .6rem }
   .brand { flex: 0 1 auto; min-width: 0; padding-inline: .6rem }
   .brand-signature { width: clamp(2.6rem, 22vw, 5.4rem); height: auto }
-  #languageSwitch { padding: .4rem 1.5rem .4rem .6rem; background-position: right .5rem center }
   #share { width: var(--bar); padding: 0 }
   #share svg { display: block; margin: auto }
   #share span, header .header-full { display: none }
@@ -648,7 +661,7 @@ label input, label textarea, label select { width: 100%; font-size: var(--body) 
 }
 /* High contrast repaints the menus in the traveler's colors, where an arrow drawn in a fixed color can vanish. */
 @media (forced-colors: active) {
-  #languageSwitch, #trips, #tripDate { appearance: auto; background-image: none }
+  #menu select, #trips, #tripDate { appearance: auto; background-image: none }
   #trips, #tripDate { position: static; width: auto; height: auto; opacity: 1 }
   .trip-switch, .date-menu { width: auto; height: auto; background: none }
 }

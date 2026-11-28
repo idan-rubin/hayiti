@@ -296,8 +296,8 @@ const basemap = addStreetMap(map, () => language, problem => {
 $('mapStyle').onchange = () => {
   const value = $('mapStyle').value;
   if (isBasemap(value)) basemap.select(value);
-  if ($('menu').matches(':popover-open')) $('menu').hidePopover();
 };
+$('menu').addEventListener('change', () => $('menu').hidePopover());
 const sourceNames = {
   finances: 'Finances',
   gmail: 'Gmail',
@@ -672,9 +672,10 @@ function draw() {
   popupFor = '';
   document.body.classList.toggle('trip-overview', overview);
   $('wholeTrip').hidden = !trip;
-  $('wholeTrip').setAttribute('aria-pressed', String(overview));
-  $('wholeTrip').textContent = overview ? ui('Back to the day', 'חזרה ליום') : ui('Whole trip', 'כל הטיול');
-  showWholeTrip(overview ? ui('Whole trip', 'כל הטיול') : '');
+  const whole = ui('Whole trip', 'כל הטיול');
+  $('wholeTrip').setAttribute('aria-checked', String(overview));
+  $('wholeTrip').firstElementChild!.textContent = whole;
+  showWholeTrip(overview ? whole : '');
   $('listTitle').textContent = overview ? ui('Trip days', 'ימי הטיול') : t('תחנות בדרך');
   if (overview) {
     $('dayStats').hidden = true;

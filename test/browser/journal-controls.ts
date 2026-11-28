@@ -6,6 +6,13 @@ export async function openMenu(page: Page) {
   await page.locator('#menu').waitFor();
 }
 
+export async function chooseLanguage(page: Page, language: string) {
+  if (await page.locator('html').getAttribute('lang') === language) return;
+  await openMenu(page);
+  await page.locator('#languageSwitch').selectOption(language);
+  await page.locator('#menu').waitFor({ state: 'hidden' });
+}
+
 export async function editMappedStop(page: Page, name: string) {
   await page.locator('#stops').getByText(name, { exact: true }).first().click();
   await page.locator('.leaflet-popup').last().locator('.stop-popup button').click();
