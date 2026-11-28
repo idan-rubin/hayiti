@@ -1160,6 +1160,16 @@ await test('a finger moves the sheet by its handle or by the trip name, and the 
     await atRest(page, 'half');
     assert.deepEqual(await edges(page, '#panel'), rest, 'let go nearer the height it left, the sheet rests there again');
 
+    // A busy phone can report a whole drag as one move.
+    await touch.down(60, y);
+    await touch.move(60, y, y - 165, 1);
+    const jumped = rest.top - (await edges(page, '#panel')).top;
+    assert.ok(Math.abs(jumped - 155) <= 1, `a single long move takes the sheet as far, less the allowance for a tap: ${jumped}px`);
+    await page.waitForTimeout(150);
+    await touch.up();
+    await atRest(page, 'full');
+    await restSheet(page, 'half');
+
     // A full sheet at rest hides the map. Pulled down by its handle, it shows the map again at once.
     await restSheet(page, 'full');
     const mapHidden = () => page.locator('.mapcard').evaluate(map => getComputedStyle(map, '::after').content !== 'none');
@@ -1265,16 +1275,28 @@ await test('stops scrolled to their end keep their place while the sheet is move
     await atRest(page, 'half');
     assert.equal(await list.evaluate(element => element.scrollTop), scrolled, 'the list is where it was scrolled to');
 
+    // Raised, the sheet shows its dates under the trip name, which pushes the list down. No frame of the rise may show that as a jump.
     const onScreen = (await edges(page, last)).bottom;
+    await page.evaluate(last => {
+      const frames: number[] = [];
+      Object.assign(window, { frames });
+      const watch = () => {
+        frames.push(document.querySelector(last)!.getBoundingClientRect().bottom);
+        if (frames.length < 600) requestAnimationFrame(watch);
+      };
+      watch();
+    }, last);
     await restSheet(page, 'full');
-    await sheetSettled(page);
-    assert.ok(Math.abs((await edges(page, last)).bottom - onScreen) <= 1, 'the last stop is where it was on the screen, with earlier stops above it');
+    const frames = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.splice(0));
+    assert.ok(frames.length > 10, 'the rise was watched frame by frame');
+    const strayed = Math.max(...frames.map(bottom => Math.abs(bottom - onScreen)));
+    assert.ok(strayed <= 2, `the last stop stays where it was on the screen all the way up, with earlier stops appearing above it: ${strayed}px`);
   } finally {
     await browser.close();
   }
 });
 
-await test('caught on its way up, the sheet comes down with the finger', async () => {
+await test('a finger on a rising sheet stops it there, and the sheet then follows the finger', async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
@@ -1283,15 +1305,29 @@ await test('caught on its way up, the sheet comes down with the finger', async (
     await page.locator('.leaflet-marker-icon').nth(7).waitFor();
     await sheetSettled(page);
     const touch = await finger(page);
-    await page.locator('#sheetHandle').click();
-    // The full sheet stops 64px under the top of the screen. Close to it the sheet is slow enough to touch.
-    await page.waitForFunction(() => document.getElementById('panel')!.getBoundingClientRect().top < 104);
-    assert.ok(await page.locator('#panel').evaluate(panel => panel.getAnimations().length > 0), 'the sheet is still rising');
-    await touch.down(195, 110);
-    await touch.move(195, 110, 270, 10);
-    assert.equal(await page.locator('#panel').evaluate(panel => panel.getAnimations().length), 0);
-    const caught = (await edges(page, '#panel')).top;
-    assert.ok(caught > 180 && caught < 244, `the sheet left its rise and followed the finger down: ${caught}px`);
+    const top = async () => (await edges(page, '#panel')).top;
+    // The full sheet stops 64px under the top of the screen. From 128px down, its handle or the trip name is under a finger at 130px.
+    const rising = async () => {
+      await page.locator('#sheetHandle').click();
+      await page.waitForFunction(() => document.getElementById('panel')!.getBoundingClientRect().top < 128);
+    };
+    await rising();
+    await touch.down(60, 130);
+    const caught = await top();
+    await page.waitForTimeout(200);
+    assert.ok(caught > 66, `the sheet was caught short of its full height: ${caught}px`);
+    assert.ok(Math.abs(await top() - caught) <= 1, 'it stays where the finger stopped it');
+    await touch.up();
+    // A tap on the trip name would have lowered the full sheet. A catch lets it finish at the nearest height.
+    await atRest(page, 'full');
+
+    await restSheet(page, 'half');
+    await rising();
+    await touch.down(60, 130);
+    const held = await top();
+    await touch.move(60, 130, 290, 10);
+    const followed = await top() - held;
+    assert.ok(Math.abs(followed - 150) <= 1, `caught, the sheet comes down with the finger: ${followed}px`);
     await page.waitForTimeout(150);
     await touch.up();
     await atRest(page, 'half');

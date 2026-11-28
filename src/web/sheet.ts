@@ -41,13 +41,16 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
   const portrait = matchMedia('(orientation: portrait) and (min-height: 541px) and (max-width: 820px)');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let stop: SheetStop = 'half',
-    drag: { pointer: number, y: number, from: number, moved: boolean, trail: [time: number, y: number][] } | null = null,
+    rested: SheetStop = stop,
+    drag: { pointer: number, y: number, from: number, moved: boolean, caught: boolean, trail: [time: number, y: number][] } | null = null,
     dragged = false,
     // While the sheet moves: the height it is laid out at, the lowest it rests, and how far the foot rises before it meets the heading.
     box = 0,
     low = 0,
     rise = 0,
-    flight: Animation[] = [];
+    // What carries the sheet and its foot to rest, and what carries the parts inside it to their new places.
+    flight: Animation[] = [],
+    glides: Animation[] = [];
   // The full sheet leaves the bar above it uncovered. The lowest stop is as tall as the caller says the trip's heading is.
   const heights = () => {
     const full = Math.max(240, innerHeight - 64);
@@ -72,7 +75,8 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
       : language === 'he' ? 'הגדלת הרשימה' : 'Raise the list');
   }
   function land() {
-    for (const animation of flight.splice(0)) animation.cancel();
+    for (const animation of [...flight.splice(0), ...glides.splice(0)]) animation.cancel();
+    rested = stop;
     box = 0;
     panel.style.height = panel.style.transform = foot.style.transform = list.style.paddingBlockEnd = '';
     delete document.body.dataset.sheetMoving;
@@ -84,6 +88,7 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
     if (box) {
       const shown = showing();
       for (const animation of flight.splice(0)) animation.cancel();
+      place(shown);
       return shown;
     }
     const shown = panel.getBoundingClientRect().height;
@@ -96,26 +101,30 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
     return shown;
   }
   function gauge() {
-    const all = heights();
-    low = all.peek;
+    low = heights().peek;
     rise = foot.offsetTop - panel.scrollTop - low;
-    return all;
   }
   function place(shown: number) {
     panel.style.transform = shift(box - shown);
     foot.style.transform = shift(lift(box - shown));
   }
+  // What a change of height can move: the parts of the sheet, seated from its top, and the parts of the list, seated from the list's.
+  const parts = () => [
+    ...Array.from(panel.children).filter(part => part !== foot).map(part => [part, panel] as const),
+    ...Array.from(list.children, part => [part, list] as const)
+  ];
+  const seat = ([part, frame]: readonly [Element, Element]) =>
+    part.getClientRects().length ? part.getBoundingClientRect().top - frame.getBoundingClientRect().top : NaN;
   function go(next: SheetStop, speed = 0, done?: () => void) {
     drag = null;
-    const from = loosen();
+    const from = loosen(), moved = parts(), seats = moved.map(seat);
+    for (const animation of glides.splice(0)) animation.cancel();
     stop = next;
     mark();
-    const to = gauge()[next], away = from - to, push = speed + spring * away;
-    ground(Math.min(from, to));
-    // A taller sheet may hold the stops lower than they were scrolled. They glide there as it rises.
-    const scrolled = list.scrollTop;
+    const to = heights()[next], away = from - to, push = speed + spring * away;
     lay(to);
-    const slip = scrolled - list.scrollTop;
+    gauge();
+    ground(Math.min(from, to));
     const times: number[] = [];
     for (let time = 0; !still.matches && (Math.abs(away) + Math.abs(push) * time) * Math.exp(-spring * time) > .5; time += 16) times.push(time);
     if (times.length < 2) {
@@ -123,6 +132,8 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
       done?.();
       return;
     }
+    // The new height can show or hide lines of the heading and hold the stops at another scroll. Each part glides from where it was.
+    const slips = moved.map((part, index) => seats[index] - seat(part));
     const course = (at: (time: number, decay: number) => number, last: number) =>
       [...times.map(time => at(time, Math.exp(-spring * time))), last].map(pixels => ({ transform: shift(pixels) }));
     // The sheet may run past a lower height and come back. Past its full height it would leave the foot of the screen bare.
@@ -130,33 +141,43 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
     const timing = { duration: times.length * 16, fill: 'forwards' } as const;
     flight = [
       panel.animate(course(sink, box - to), timing),
-      foot.animate(course((time, decay) => lift(sink(time, decay)), lift(box - to)), timing),
-      ...slip ? Array.from(list.children, part => part.animate(course((time, decay) => -slip * (1 + spring * time) * decay, 0), timing)) : []
+      foot.animate(course((time, decay) => lift(sink(time, decay)), lift(box - to)), timing)
     ];
+    glides = moved.flatMap(([part], index) => Math.abs(slips[index]) > .5
+      ? [part.animate(course((time, decay) => slips[index] * (1 + spring * time) * decay, 0), timing)] : []);
     flight[0].onfinish = () => {
       land();
       done?.();
     };
   }
   function settle(next: SheetStop, speed = 0) {
-    const from = stop;
+    const from = rested;
     go(next, speed, () => onSettle(from));
   }
   const grips = (target: EventTarget | null): target is Element => narrow.matches && target instanceof Element
     && (handle.contains(target) || (heading.contains(target) && !target.closest('button, select, a')));
   panel.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button || !grips(event.target)) return;
-    drag = { pointer: event.pointerId, y: event.clientY, from: 0, moved: false, trail: [] };
-    dragged = false;
+    // A finger on a moving sheet stops it there, and lifting it is no tap.
+    const caught = flight.length > 0;
+    for (const animation of [...flight, ...glides]) {
+      animation.pause();
+      // A pause alone waits for the next frame. Setting the time holds the sheet where it is now.
+      animation.currentTime = animation.currentTime;
+    }
+    drag = { pointer: event.pointerId, y: event.clientY, from: 0, moved: false, caught, trail: [] };
+    dragged = caught;
     event.target.setPointerCapture(event.pointerId);
   });
   panel.addEventListener('pointermove', event => {
     if (event.pointerId !== drag?.pointer) return;
     drag.trail = [...drag.trail.filter(([time]) => event.timeStamp - time < 100), [event.timeStamp, event.clientY]];
     if (!drag.moved) {
-      if (Math.abs(event.clientY - drag.y) < slop) return;
+      const reach = event.clientY - drag.y;
+      if (Math.abs(reach) < slop) return;
       drag.moved = dragged = true;
-      drag.y = event.clientY;
+      // Only the allowance for a tap comes off the finger's travel, however far its first move went.
+      drag.y += Math.sign(reach) * slop;
       drag.from = loosen();
       gauge();
       ground(low);
@@ -165,9 +186,9 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
   });
   function release(event: PointerEvent) {
     if (event.pointerId !== drag?.pointer) return;
-    const { moved, trail } = drag;
+    const { moved, caught, trail } = drag;
     drag = null;
-    if (!moved) return;
+    if (!moved && !caught) return;
     const recent = trail.filter(([time]) => event.timeStamp - time < 100);
     const span = recent.length > 1 ? recent.at(-1)![0] - recent[0][0] : 0;
     const speed = span ? (recent[0][1] - recent.at(-1)![1]) / span : 0;
