@@ -239,7 +239,7 @@ nav .icon { width: var(--bar) }
   #menu select::picker-icon { display: none }
   #menu ::picker(select) {
     margin-block: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius);
-    background: var(--paper); box-shadow: var(--shadow);
+    background: var(--paper); box-shadow: var(--shadow); color: inherit;
   }
   #menu option { min-height: 2.75rem; padding-inline: .7rem; border-radius: var(--radius-s); font-weight: 560 }
   #menu option:is(:hover, :focus-visible) { background: var(--wash) }
