@@ -79,6 +79,7 @@ interface MapMarker {
   addTo(layer: LayerGroup): MapMarker;
   bindPopup(content: HTMLElement | (() => HTMLElement), options?: PopupOptions): MapMarker;
   openPopup(): MapMarker;
+  isPopupOpen(): boolean;
   on(type: 'click', callback: () => void): MapMarker;
 }
 /** MapLibre tile references; uses === 0 means the tile has left the view. */

@@ -145,7 +145,6 @@ let routeBounds = L.latLngBounds([]),
 const heading = () => {
   const dates = $('dayReel').parentElement!,
     status = $('status');
-  // A short window moves a standing status below the list, where it is no part of the heading.
   if (dates.hidden && status.offsetHeight) {
     const style = getComputedStyle(status);
     if (style.order === '0') return status.offsetTop + status.offsetHeight + parseFloat(style.marginBlockEnd);
@@ -850,18 +849,25 @@ function keepInView() {
 }
 shortWindow.addEventListener('change', keepInView);
 function reveal(id: string, target: 'row' | 'pin') {
-  selected = id;
-  for (const [key, row] of rows) row.classList.toggle('activeStop', key === id);
+  const mark = marks.get(id),
+    covered = sheet.narrow && sheet.stop === 'full';
+  const letGo = selected === id && (target === 'pin' ? !covered && !!mark?.isPopupOpen() : !mark?.isPopupOpen());
+  selected = letGo ? '' : id;
+  for (const [key, row] of rows) row.classList.toggle('activeStop', key === selected);
+  if (letGo) {
+    map.closePopup();
+    return;
+  }
   if (target === 'row') {
     showRow(selected);
     return;
   }
   // On a phone a full sheet covers the map, which is fitted again as the sheet lowers.
-  if (sheet.narrow && sheet.stop === 'full') {
+  if (covered) {
     popupFor = id;
     viewList(false);
   } else {
-    marks.get(id)?.openPopup();
+    mark?.openPopup();
   }
 }
 // Temporary memory edits need a backup before leaving this document.
