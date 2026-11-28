@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { strFromU8, unzipSync } from 'fflate';
 import { chromium, type Page } from 'playwright-core';
 import { readPortableRecord, waitForPortableTrip } from './portable-storage-helpers.ts';
-import { backUpTrip, editMappedStop, openMenu, restSheet, toggleWholeTrip } from './journal-controls.ts';
+import { backUpTrip, chooseLanguage, editMappedStop, openMenu, restSheet, toggleWholeTrip } from './journal-controls.ts';
 
 async function openSampleTrip(page: Page) {
   await page.getByRole('button', { name: 'Try the sample trip' }).click();
@@ -118,7 +118,7 @@ await test('the journal honors language preferences and the public pages stay in
       assert.equal(await page.locator('.brand-signature').getAttribute('alt'), 'hayiti');
       assert.equal(await page.locator('.brand').innerText(), '');
       if (!hebrew) assert.doesNotMatch(await page.locator('body').innerText(), /\p{Script=Hebrew}/u);
-      await page.locator('#languageSwitch').selectOption(hebrew ? 'en' : 'he');
+      await chooseLanguage(page, hebrew ? 'en' : 'he');
       await page.reload();
       assert.equal(await page.locator('html').getAttribute('lang'), hebrew ? 'en' : 'he');
       for (const name of ['support.html', 'privacy.html', 'terms.html']) {
@@ -395,9 +395,9 @@ await test('untitled backups follow the display language and traveler-written ti
     await page.locator('#config .form-error').filter({ hasText: 'Address search is unavailable right now.' }).waitFor();
     await page.locator('#tripForm .primary').click();
     await page.locator('#config').waitFor({ state: 'hidden' });
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     assert.equal(await page.locator('#title').textContent(), 'הטיול שלי');
-    await page.locator('#languageSwitch').selectOption('en');
+    await chooseLanguage(page, 'en');
     await importBackup({ ...trip, id: 'named', title: 'הטיול שלי' });
     await page.reload();
     await page.locator('#trips option').first().waitFor({ state: 'attached' });
@@ -869,13 +869,6 @@ await test('the desktop panel stays on the left while the toolbar follows the la
         assert.equal(edges.bar, 12, language + ' at ' + width);
         assert.equal(edges.map, width, 'the map fills the window at ' + width);
       }
-      const menu = await page.locator('#languageSwitch').evaluate(element => {
-        const style = getComputedStyle(element);
-        return { arrow: style.backgroundImage.startsWith('url('), room: parseFloat(style.paddingRight), height: Math.round(element.getBoundingClientRect().height) };
-      });
-      assert.equal(menu.arrow, true);
-      assert.ok(menu.room >= 24, 'the arrow has room beside the language code');
-      assert.equal(menu.height, Math.round((await page.locator('#share').boundingBox())!.height));
     }
   } finally {
     await browser.close();
@@ -960,7 +953,7 @@ await test('the portable journal, which has no account, welcomes a traveler with
     await page.locator('#welcome').waitFor();
     assert.deepEqual(await page.locator('#welcome h3:visible').allTextContents(), ['Rebuild a trip from what you already have']);
     assert.equal(await page.locator('#welcome a:visible').count(), 0);
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     assert.deepEqual(await page.locator('#welcome h3:visible').allTextContents(), ['משחזרים טיול ממה שכבר יש לך']);
   } finally {
     await browser.close();
@@ -1018,7 +1011,7 @@ await test('Google Pins belong to the selected day or the whole trip without joi
     const scope = page.locator('#wholeTrip'), markers = page.locator('.leaflet-marker-icon.google-pin');
     const names = () => markers.evaluateAll(pins => pins.map(pin => pin.getAttribute('title')).sort());
     const routePaths = page.locator('#map svg path.leaflet-interactive');
-    assert.equal(await scope.getAttribute('aria-pressed'), 'false');
+    assert.equal(await scope.getAttribute('aria-checked'), 'false');
     assert.deepEqual(await names(), ['Old quay · Google Pin']);
     await markers.click();
     assert.equal(await page.locator('.google-pin-popup time').getAttribute('datetime'), firstDay + 'T23:45:00+02:00');
@@ -1029,7 +1022,7 @@ await test('Google Pins belong to the selected day or the whole trip without joi
     assert.equal(await routePaths.count(), 1);
 
     await toggleWholeTrip(page);
-    assert.equal(await scope.getAttribute('aria-pressed'), 'true');
+    assert.equal(await scope.getAttribute('aria-checked'), 'true');
     assert.deepEqual(await names(), ['Bell tower · Google Pin', 'Hidden cove · Google Pin', 'Old quay · Google Pin']);
     assert.equal(await routePaths.count(), 2, 'two daily walks stay separate across the overnight gap');
     await page.locator('.google-pin[title="Hidden cove · Google Pin"]').click();
@@ -1038,7 +1031,7 @@ await test('Google Pins belong to the selected day or the whole trip without joi
     assert.equal(await popup.getByRole('combobox', { name: 'Trip day' }).inputValue(), '');
     await popup.getByRole('combobox', { name: 'Trip day' }).selectOption(secondDay);
     await page.locator('#stops button[data-day="' + secondDay + '"]').click();
-    assert.equal(await scope.getAttribute('aria-pressed'), 'false');
+    assert.equal(await scope.getAttribute('aria-checked'), 'false');
     assert.equal(await page.locator('#tripDate').inputValue(), secondDay);
     assert.deepEqual(await names(), ['Bell tower · Google Pin', 'Hidden cove · Google Pin']);
     assert.match(await page.locator('#walkSummary').innerText(), /1\.8 km/);
@@ -1088,7 +1081,7 @@ await test('changing a basemap loads its tiles without moving the daily route or
       await page.locator('.leaflet-tile-loaded[src*="' + provider + '"]').first().waitFor();
       assert.deepEqual(await places(), original);
       assert.deepEqual(await shape(), route);
-      assert.equal(await scope.getAttribute('aria-pressed'), 'false');
+      assert.equal(await scope.getAttribute('aria-checked'), 'false');
       assert.equal(await page.locator('#tripDate').inputValue(), day);
     }
     await openMenu(page);
@@ -1277,7 +1270,7 @@ await test('a traveler can mark a map pin approximate and later confirm its loca
     assert.match(await page.locator('#stops').innerText(), /Approximate location/);
     await page.reload();
     await page.locator('#stops').getByText(/Approximate location/).waitFor();
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     await open();
     const approximate = page.getByRole('checkbox', { name: 'מיקום משוער' });
     assert.equal(await approximate.isChecked(), true);
@@ -1345,7 +1338,7 @@ await test('one daily details panel keeps unlocated visits, unconfirmed attendan
     await field.fill('Door number missing');
     await edit.locator('button.primary').click();
     await page.getByText('Door number missing', { exact: true }).waitFor();
-    await page.locator('#languageSwitch').selectOption('en');
+    await chooseLanguage(page, 'en');
     assert.equal(await page.locator('#reviewHeading').innerText(), 'Visits to confirm (1)');
     await page.locator('#reviewList .detail-action').click();
     await edit.locator('[name="kind"]').selectOption('visit');
@@ -1409,11 +1402,11 @@ await test('days without mapped visits show their details and keep an unpinned s
     await page.locator('#unlocatedList').getByText('Riverside hotel', { exact: true }).waitFor();
 
     await page.locator('#otherSummary').click();
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     assert.equal(await isOpen(), false);
     assert.match(await page.locator('#tripDate option').nth(0).textContent() ?? '', /2 רשומות/);
     assert.match(await page.locator('#tripDate option').nth(1).textContent() ?? '', /1 רשומה(?:$|\s)/);
-    await page.locator('#languageSwitch').selectOption('en');
+    await chooseLanguage(page, 'en');
     await showDayDetails(page);
     await page.locator('#tripDate').selectOption(second);
     assert.equal(await isOpen(), true);
@@ -1460,10 +1453,10 @@ await test('mapped visits keep details collapsed until the last visit is removed
     await page.locator('#unlocatedList').getByText('Shop', { exact: true }).waitFor();
 
     await page.locator('#otherSummary').click();
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     assert.equal(await isOpen(), false);
     await page.locator('#otherSummary').click();
-    await page.locator('#languageSwitch').selectOption('en');
+    await chooseLanguage(page, 'en');
     assert.equal(await isOpen(), true);
   } finally {
     await browser.close();

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, type Page } from 'playwright-core';
 import { cleanTrip } from '../../src/domain/core.ts';
+import { chooseLanguage } from './journal-controls.ts';
 import { oldPortableClientHTML, type OldPortableClient } from './old-portable-client-fixture.ts';
 import { patchPortableRecord, readPortableRecord } from './portable-storage-helpers.ts';
 
@@ -160,7 +161,7 @@ await test('the trip picker distinguishes recovered copies that have the same ti
     }
     const options = page.locator('#trips option');
     assert.deepEqual(await options.allTextContents(), ['Tel Aviv', 'Haifa', 'Tel Aviv (Recovered copy)', 'Tel Aviv (Recovered copy 2)']);
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     await page.reload();
     await options.filter({ hasText: 'Tel Aviv (עותק משוחזר 2)' }).waitFor({ state: 'attached' });
     assert.deepEqual(await options.allTextContents(), ['Tel Aviv', 'Haifa', 'Tel Aviv (עותק משוחזר)', 'Tel Aviv (עותק משוחזר 2)']);

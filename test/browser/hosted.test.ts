@@ -9,7 +9,7 @@ import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
 import { loadState, storeState } from '../../src/server/storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, refuseGuestWrites } from './guest-storage-helpers.ts';
-import { backUpTrip, editMappedStop, openMenu, toggleWholeTrip } from './journal-controls.ts';
+import { backUpTrip, chooseLanguage, editMappedStop, openMenu, toggleWholeTrip } from './journal-controls.ts';
 
 // An https origin keeps the page a secure context, as the hosted journal is.
 const origin = 'https://hayiti.test';
@@ -64,7 +64,7 @@ await test('a lowered sheet fits a late journal error and its translation', asyn
     };
     await checkStatus();
     for (const lang of ['he', 'en']) {
-      await page.locator('#languageSwitch').selectOption(lang);
+      await chooseLanguage(page, lang);
       await checkStatus();
     }
   } finally {
@@ -139,12 +139,12 @@ await test('a shared route stays on screen through a temporary failure and clear
     assert.deepEqual(await page.locator('#menu button:visible').allInnerTexts(), ['Whole trip']);
     assert.equal(await page.locator('#menu .beta-links').isVisible(), false);
     await wholeTrip.click();
-    assert.equal(await wholeTrip.getAttribute('aria-pressed'), 'true');
+    assert.equal(await wholeTrip.getAttribute('aria-checked'), 'true');
     assert.equal(await page.locator('#listTitle').innerText(), 'Trip days');
     await openMenu(page);
-    assert.equal(await wholeTrip.innerText(), 'Back to the day');
+    assert.equal(await wholeTrip.innerText(), 'Whole trip');
     await wholeTrip.click();
-    assert.equal(await wholeTrip.getAttribute('aria-pressed'), 'false');
+    assert.equal(await wholeTrip.getAttribute('aria-checked'), 'false');
     assert.equal(await page.locator('#import').isVisible(), false);
     const recheck = async () => {
       const answered = page.waitForResponse(response => response.url().endsWith('/api/route-links'));
@@ -162,6 +162,8 @@ await test('a shared route stays on screen through a temporary failure and clear
     await page.locator('body:not(.route-ready)').waitFor();
     await page.getByRole('heading', { name: 'This shared route isn’t available' }).waitFor();
     assert.equal(await page.getByRole('link', { name: 'Start your own trip journal' }).isVisible(), true);
+    await chooseLanguage(page, 'he');
+    await page.getByRole('heading', { name: 'המסלול המשותף אינו זמין' }).waitFor();
   } finally {
     await browser.close();
   }
@@ -950,7 +952,7 @@ await test('a bank CSV without map pins shows its named purchases immediately wi
     assert.equal(await page.locator('#map .pin').count(), 0);
     assert.match(await page.locator('#tripDate option:checked').textContent() ?? '', /3 entries/);
     await page.locator('#otherSummary').click();
-    await page.locator('#languageSwitch').selectOption('he');
+    await chooseLanguage(page, 'he');
     assert.equal(await page.locator('#other').evaluate(element => (element as HTMLDetailsElement).open), false);
     assert.match(await page.locator('#tripDate option:checked').textContent() ?? '', /3 רשומות/);
   } finally {
@@ -1343,7 +1345,7 @@ await test('the mobile sheet keeps the date reel on one row and the day actions 
         assert.equal(left.top, right.top);
         assert.ok(right.left >= left.right, `${lang} ${width}px: trip settings and new trip sit side by side`);
         for (const pressed of [false, true]) {
-          assert.equal(await overview.getAttribute('aria-pressed'), String(pressed));
+          assert.equal(await overview.getAttribute('aria-checked'), String(pressed));
           const days = await page.locator('.daybar').evaluate(bar => {
             const sheet = bar.getBoundingClientRect();
             const parts = [...bar.querySelectorAll('#dayReel, .date-menu')].map(part => part.getBoundingClientRect());
@@ -1390,7 +1392,7 @@ await test('the mobile sheet keeps the date reel on one row and the day actions 
           assert.equal(await page.locator('nav #mapStyle').count(), 0);
           await openMenu(page);
           assert.equal(await page.locator('#menu #mapStyle').isVisible(), true);
-          assert.equal(await overview.innerText(), pressed ? (lang === 'he' ? 'חזרה ליום' : 'Back to the day') : whole);
+          assert.equal(await overview.innerText(), whole);
           await overview.click();
           await page.locator('#menu').waitFor({ state: 'hidden' });
         }
@@ -1459,7 +1461,7 @@ await test('the date reel turns through the days, and the day count follows it b
         assert.equal(await page.locator('.date-control').evaluate(control => getComputedStyle(control, '::before').content),
           JSON.stringify(lang === 'he' ? 'כל הטיול' : 'Whole trip'));
         await reel.click();
-        assert.equal(await page.locator('#wholeTrip').getAttribute('aria-pressed'), 'false');
+        assert.equal(await page.locator('#wholeTrip').getAttribute('aria-checked'), 'false');
         assert.equal(await progress.innerText(), dayLabel(31));
         assert.deepEqual(await shown(), [await listed()]);
       }
@@ -1484,7 +1486,7 @@ await test('a one-day trip announces the whole-trip view and reopens the day fro
     const reel = page.getByRole('spinbutton'), dates = page.locator('#tripDate');
     await reel.waitFor();
     for (const [lang, whole] of [['en', 'Whole trip'], ['he', 'כל הטיול']]) {
-      await page.locator('#languageSwitch').selectOption(lang);
+      await chooseLanguage(page, lang);
       const day = await reel.getAttribute('aria-valuetext');
       assert.ok(day && day !== whole);
       for (const control of ['Enter', 'Space', 'ArrowDown', 'Home', 'End', 'list']) {
@@ -1493,7 +1495,7 @@ await test('a one-day trip announces the whole-trip view and reopens the day fro
         assert.equal(await dates.inputValue(), '');
         if (control === 'list') await dates.selectOption(date);
         else await reel.press(control);
-        assert.equal(await page.locator('#wholeTrip').getAttribute('aria-pressed'), 'false');
+        assert.equal(await page.locator('#wholeTrip').getAttribute('aria-checked'), 'false');
         assert.equal(await reel.getAttribute('aria-valuetext'), day);
         assert.equal(await dates.inputValue(), date);
         assert.equal(await page.locator('#stops .stopname').innerText(), 'South park');
@@ -1535,7 +1537,7 @@ await test('the mobile bar fits on one row and sign-out, in the menu, requires c
       await page.locator('#title').filter({ hasText: 'My trip' }).waitFor();
       for (const width of [320, 375, 430]) {
         await page.setViewportSize({ width, height: 812 });
-        await oneRow('.brand, #share, #login, #languageSwitch, #menuButton', 4, `${language} ${width}px signed-in bar`);
+        await oneRow('.brand, #share, #login, #menuButton', 3, `${language} ${width}px signed-in bar`);
       }
       await page.setViewportSize({ width: 375, height: 812 });
       const signOut = page.getByRole('button', { name: language === 'he' ? 'יציאה מהחשבון' : 'Sign out', exact: true });
@@ -1567,7 +1569,7 @@ await test('the mobile bar fits on one row and sign-out, in the menu, requires c
       assert.equal(await page.locator('#login').innerText(), language === 'he' ? 'כניסה' : 'Sign in');
       for (const width of [320, 375, 430]) {
         await page.setViewportSize({ width, height: 812 });
-        await oneRow('.brand, #share, #login, #languageSwitch, #menuButton', 5, `${language} ${width}px guest bar`);
+        await oneRow('.brand, #share, #login, #menuButton', 4, `${language} ${width}px guest bar`);
       }
       await page.setViewportSize({ width: 375, height: 812 });
     }
@@ -1994,8 +1996,8 @@ await test('the hosted journal draws the street map and makes route files from t
     await page.waitForTimeout(500);
     assert.equal(await page.locator('.leaflet-control-attribution img').count(), 0);
     assert.doesNotMatch(await page.locator('.leaflet-control-attribution').innerText(), /Injected/);
-    await page.locator('#languageSwitch').selectOption('he');
-    await page.locator('#languageSwitch').selectOption('en');
+    await chooseLanguage(page, 'he');
+    await chooseLanguage(page, 'en');
 
     await page.locator('#share').click();
     await page.waitForFunction(() => document.querySelector<HTMLAnchorElement>('#downloadTrip')?.href.startsWith('blob:'));

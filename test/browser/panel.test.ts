@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { chromium, type Page } from 'playwright-core';
 import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
 import { seedLegacyGuestOnce } from './guest-storage-helpers.ts';
-import { openMenu, restSheet, toggleWholeTrip } from './journal-controls.ts';
+import { chooseLanguage, openMenu, restSheet, toggleWholeTrip } from './journal-controls.ts';
 
 // An https origin keeps the page a secure context, as the hosted journal is.
 const origin = 'https://hayiti.test';
@@ -175,7 +175,7 @@ await test('long stop popups fit beside the landscape panel in both languages', 
       stops: [{ id: 'market', name, date, xy: [51.92, 4.48], address: 'Longstreet'.repeat(18) }]
     });
     for (const language of ['en', 'he']) {
-      await page.locator('#languageSwitch').selectOption(language);
+      await chooseLanguage(page, language);
       await page.locator('.leaflet-marker-icon[title^="The west entrance"]').click();
       await page.waitForFunction(() => {
         const popup = document.querySelector('.leaflet-popup-content-wrapper')?.getBoundingClientRect();
@@ -319,7 +319,7 @@ await test('a phone held sideways shows the panel beside the map, with the route
     });
     await page.locator('.leaflet-marker-icon').nth(5).waitFor();
     for (const lang of ['en', 'he']) {
-      await page.locator('#languageSwitch').selectOption(lang);
+      await chooseLanguage(page, lang);
       // No sheet: the panel is a column on the left, narrower than half the window.
       assert.equal(await page.locator('#sheetHandle').isVisible(), false);
       const panel = (await page.locator('#panel').boundingBox())!;
@@ -521,7 +521,7 @@ await test('the resting sheet keeps one height as the days turn and shows the li
     });
     const rowHeights = () => visits.evaluateAll(rows => rows.slice(0, 3).map(row => row.getBoundingClientRect().height));
     for (const lang of ['en', 'he']) {
-      await page.locator('#languageSwitch').selectOption(lang);
+      await chooseLanguage(page, lang);
       for (const [width, height] of [[375, 553], [390, 664]]) {
         await page.setViewportSize({ width, height });
         const places: string[] = [];
@@ -617,7 +617,7 @@ await test('over a sheet the map style is in the menu and the legend shows only 
     });
     await openMenu(page);
     const style = page.locator('#menu #mapStyle');
-    assert.equal(await page.locator('#menu .map-style-label').innerText(), 'Map style');
+    assert.equal(await page.locator('#menu label:has(#mapStyle) span').innerText(), 'Map style');
     await style.selectOption('terrain');
     await page.locator('#menu').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#mapStyle').inputValue(), 'terrain');
@@ -633,6 +633,51 @@ await test('over a sheet the map style is in the menu and the legend shows only 
     await page.setViewportSize({ width: 390, height: 664 });
     await waitForVisibleFocus(page, '#menu #mapStyle');
     assert.equal(await page.locator('#mapStyle').inputValue(), 'terrain');
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('every row of the menu is a label and then its control, and the language is chosen there', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 664 }, hasTouch: true });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'menu', title: 'Harbor day', start: date, end: date, stops: dayOfStops(date, harbor.slice(0, 2)) });
+    await page.locator('.leaflet-marker-icon').nth(1).waitFor();
+    assert.equal(await page.locator('nav select').count(), 0);
+    for (const [language, labels] of [
+      ['he', ['כל הטיול', 'סוג מפה', 'שפה', 'גיבוי הטיול', 'יציאה מהחשבון']],
+      ['en', ['Whole trip', 'Map style', 'Language', 'Back up trip', 'Sign out']]
+    ] as const) {
+      await chooseLanguage(page, language);
+      assert.equal(await page.locator('html').getAttribute('dir'), language === 'he' ? 'rtl' : 'ltr');
+      await openMenu(page);
+      const rows = await page.locator('#menu > :is(button, label)').evaluateAll(all => all.filter(row => row.checkVisibility()).map(row => {
+        const rtl = document.documentElement.dir === 'rtl';
+        const [label, control] = [...row.children].map(part => part.getBoundingClientRect());
+        const menu = row.parentElement!.getBoundingClientRect();
+        const select = row.querySelector('select');
+        return {
+          label: row.firstElementChild!.textContent,
+          control: row.lastElementChild!.localName,
+          inOrder: rtl ? control.right <= label.left : label.right <= control.left,
+          oneLine: label.height < 30 && menu.left >= 0 && menu.right <= innerWidth,
+          arrow: select && (/right|100%/.test(getComputedStyle(select).backgroundPositionX) ? 'right' : 'left')
+        };
+      }));
+      assert.deepEqual(rows.map(row => row.label), labels);
+      assert.deepEqual(rows.map(row => row.control), ['i', 'select', 'select', 'svg', 'svg']);
+      assert.ok(rows.every(row => row.inOrder && row.oneLine), language + ': each label comes before its control, on one line');
+      assert.deepEqual(rows.flatMap(row => row.arrow ?? []), Array(2).fill(language === 'he' ? 'left' : 'right'));
+      const whole = page.locator('#wholeTrip');
+      assert.equal(await whole.getAttribute('role'), 'switch');
+      await whole.click();
+      await page.locator('#menu').waitFor({ state: 'hidden' });
+      assert.equal(await whole.getAttribute('aria-checked'), 'true');
+      await toggleWholeTrip(page);
+      assert.equal(await whole.getAttribute('aria-checked'), 'false');
+    }
   } finally {
     await browser.close();
   }
@@ -690,7 +735,7 @@ await test('lowered in a short, narrow window the sheet shows the trip and its d
       await page.locator('.leaflet-marker-icon').nth(7).waitFor();
       const panel = page.locator('#panel');
       for (const lang of ['en', 'he']) {
-        await page.locator('#languageSwitch').selectOption(lang);
+        await chooseLanguage(page, lang);
         await sheetSettled(page);
         // Focus can scroll the panel, so the handle takes it before the list is scrolled.
         await page.locator('#sheetHandle').focus();

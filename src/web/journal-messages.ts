@@ -3,6 +3,7 @@ import { language } from './language.ts';
 export const messages: Record<string, string> = {
   ...journalErrors,
   "סוג מפה": "Map style",
+  "שפה": "Language",
   "רחובות": "Streets",
   "לוויין": "Satellite",
   "שטח": "Terrain",

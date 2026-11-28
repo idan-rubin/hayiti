@@ -8,7 +8,7 @@ import { loadState, storeState } from '../../src/server/storage.ts';
 import { legacyGuestMarker, temporaryGuestKey } from '../../src/web/guest-storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, readLegacyGuestSources, replaceLegacyGuestAfterCommit, seedLegacyGuestOnce } from './guest-storage-helpers.ts';
-import { backUpTrip } from './journal-controls.ts';
+import { backUpTrip, chooseLanguage } from './journal-controls.ts';
 
 const origin = 'https://hayiti.test';
 const legacyKey = 'hayiti-unsigned-journal';
@@ -478,9 +478,9 @@ await test('unavailable IndexedDB permits isolated temporary drafts without chan
       await status.filter({ hasText: 'An earlier draft is still saved in this browser.' }).waitFor();
       assert.match(await status.innerText(), /new tab/);
       assert.match(await status.innerText(), /temporary/i);
-      await page.locator('#languageSwitch').selectOption('he');
+      await chooseLanguage(page, 'he');
       await status.filter({ hasText: 'טיוטה קודמת עדיין שמורה בדפדפן הזה' }).waitFor();
-      await page.locator('#languageSwitch').selectOption('en');
+      await chooseLanguage(page, 'en');
       assert.equal(await page.locator('#import').isEnabled(), true);
       await createTemporaryTrip(page, 'First temporary trip');
       assert.match(await page.locator('#status[data-tone="warning"]').innerText(), /this tab|back up/i);

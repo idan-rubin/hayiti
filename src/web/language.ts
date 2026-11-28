@@ -53,7 +53,6 @@ export function bindLanguageControl(hebrew: Record<string, string>, onChange = (
     document.documentElement.dir = language === 'he' ? 'rtl' : 'ltr';
     for (const update of bindings) update();
     control.value = language;
-    control.setAttribute('aria-label', language === 'he' ? 'שפה' : 'Language');
   };
   apply();
   control.addEventListener('change', () => {
