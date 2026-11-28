@@ -35,6 +35,31 @@ const sheetSettled = (page: Page) => page.waitForFunction(() => {
   return Math.abs(sheet.height - parseFloat(document.documentElement.style.getPropertyValue('--sheet'))) < 1;
 });
 
+// A real touch, which the page hears as pointer events. Its moves come a frame apart, as a finger's do.
+async function finger(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: [x: number, y: number]) =>
+    session.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+  return {
+    down: (x: number, y: number) => touch('touchStart', [x, y]),
+    async move(x: number, from: number, to: number, steps: number) {
+      for (let step = 1; step <= steps; step++) {
+        await touch('touchMove', [x, from + (to - from) * step / steps]);
+        await page.waitForTimeout(16);
+      }
+    },
+    up: () => touch('touchEnd')
+  };
+}
+const edges = (page: Page, selector: string) => page.locator(selector).evaluate(element => {
+  const { top, bottom, height } = element.getBoundingClientRect();
+  return { top, bottom, height };
+});
+const atRest = async (page: Page, stop: string) => {
+  await page.locator(`body[data-sheet="${stop}"]`).waitFor();
+  await sheetSettled(page);
+};
+
 const dayOfStops = (date: string, names: string[]) => names.map((name, index) => ({
   id: 'stop' + index, name, date, time: `${String(9 + index).padStart(2, '0')}:00`, xy: [51.94 - index * .004, 4.48 - index * .002]
 }));
@@ -751,6 +776,8 @@ await test('lowered in a short, narrow window the sheet shows the trip and its d
         await page.mouse.down();
         await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 100, { steps: 6 });
         assert.ok(await headingShown(page), `${width}×${height} ${lang}: the trip name and the date stay put while the sheet is dragged up`);
+        // Held still before it is let go, the sheet rests at the nearest height. Let go while moving it would be a flick.
+        await page.waitForTimeout(150);
         await page.mouse.up();
         await page.locator('body[data-sheet="half"]').waitFor();
         await sheetSettled(page);
@@ -1101,6 +1128,173 @@ await test('opening a day from the whole trip in a short panel starts at its dat
       const box = day.getBoundingClientRect(), foot = document.querySelector('.toolbar')!.getBoundingClientRect();
       return box.top >= document.getElementById('dayReel')!.getBoundingClientRect().bottom && box.bottom <= foot.top + 1;
     }), true);
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('a finger moves the sheet by its handle or by the trip name, and the day\'s actions keep to the edge of the screen', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'hold', title: 'Harbor day', start: date, end: date, stops: dayOfStops(date, harbor) });
+    await page.locator('.leaflet-marker-icon').nth(7).waitFor();
+    await sheetSettled(page);
+    const touch = await finger(page);
+    const handle = await edges(page, '#sheetHandle'), name = await edges(page, '.top');
+    assert.ok(name.bottom - handle.top >= 44, 'the part that moves the sheet is as tall as a fingertip');
+    const rest = await edges(page, '#panel');
+    // On the trip name, clear of its buttons.
+    const y = name.top + name.height / 2;
+    await touch.down(60, y);
+    await touch.move(60, y, y - 110, 10);
+    const lifted = await edges(page, '#panel');
+    const raised = rest.top - lifted.top;
+    assert.ok(raised >= 95 && raised <= 110, `after the first pixels, which tell a drag from a tap, the sheet goes as far as the finger: ${raised}px`);
+    assert.ok(Math.abs((await edges(page, '.toolbar')).bottom - 664) <= 1, 'the day\'s actions stay on the edge of the screen');
+    await touch.move(60, y - 110, y - 60, 5);
+    assert.equal((await edges(page, '#panel')).height, lifted.height, 'the moving sheet is laid out once');
+    await page.waitForTimeout(150);
+    await touch.up();
+    await atRest(page, 'half');
+    assert.deepEqual(await edges(page, '#panel'), rest, 'let go nearer the height it left, the sheet rests there again');
+
+    // A full sheet at rest hides the map. Pulled down by its handle, it shows the map again at once.
+    await restSheet(page, 'full');
+    const mapHidden = () => page.locator('.mapcard').evaluate(map => getComputedStyle(map, '::after').content !== 'none');
+    assert.equal(await mapHidden(), true);
+    const grip = await edges(page, '#sheetHandle');
+    await touch.down(195, grip.top + 10);
+    await touch.move(195, grip.top + 10, grip.top + 70, 6);
+    assert.equal(await mapHidden(), false);
+    await page.waitForTimeout(150);
+    await touch.up();
+    await atRest(page, 'full');
+    assert.equal(await mapHidden(), true);
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('a flick sends the sheet on to the next height, and a lowered sheet opens with one', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'flick', title: 'Harbor day', start: date, end: date, stops: dayOfStops(date, harbor) });
+    await page.locator('.leaflet-marker-icon').nth(7).waitFor();
+    await sheetSettled(page);
+    const touch = await finger(page);
+    // 80px in four frames. Position alone would leave the sheet where it was each time.
+    const flick = async (direction: 1 | -1, stop: string) => {
+      const y = (await edges(page, '#sheetHandle')).top + 10;
+      await touch.down(195, y);
+      await touch.move(195, y, y + direction * 80, 4);
+      await touch.up();
+      await atRest(page, stop);
+    };
+    await flick(-1, 'full');
+    await flick(1, 'half');
+    await flick(1, 'peek');
+    await flick(-1, 'half');
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('a tap raises the sheet though the finger strays, on the handle or on the trip name, and so does the keyboard after a drag', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'tap', title: 'Harbor day', start: date, end: date, stops: dayOfStops(date, harbor) });
+    await page.locator('.leaflet-marker-icon').nth(7).waitFor();
+    await sheetSettled(page);
+    const touch = await finger(page);
+    const grip = (await edges(page, '#sheetHandle')).top + 10;
+    await touch.down(195, grip);
+    await touch.move(195, grip, grip + 7, 2);
+    await touch.up();
+    await atRest(page, 'full');
+    await page.locator('#title').tap();
+    await atRest(page, 'half');
+    // The buttons beside the trip name keep their own work.
+    await page.locator('#settings').tap();
+    await page.locator('#config[open]').waitFor();
+    await page.locator('#config [data-close]').tap();
+    assert.equal(await page.locator('body').getAttribute('data-sheet'), 'half');
+    const y = (await edges(page, '#sheetHandle')).top + 10;
+    await touch.down(195, y);
+    await touch.move(195, y, y - 40, 8);
+    await page.waitForTimeout(150);
+    await touch.up();
+    await atRest(page, 'half');
+    await page.locator('#sheetHandle').press('Enter');
+    await atRest(page, 'full');
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('stops scrolled to their end keep their place while the sheet is moved and let go, and stay in sight as it rises', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'end', title: 'Harbor day', start: date, end: date, stops: dayOfStops(date, harbor) });
+    await page.locator('.leaflet-marker-icon').nth(7).waitFor();
+    await sheetSettled(page);
+    const list = page.locator('.listbody');
+    const scrolled = await list.evaluate(element => {
+      element.scrollTop = element.scrollHeight;
+      return element.scrollTop;
+    });
+    assert.ok(scrolled > 50, 'the day has more stops than the resting sheet shows');
+    const touch = await finger(page);
+    const y = (await edges(page, '#sheetHandle')).top + 10;
+    const last = '#stops .stop:last-child';
+    const below = async () => (await edges(page, last)).top - (await edges(page, '#panel')).top;
+    const held = await below();
+    await touch.down(195, y);
+    await touch.move(195, y, y - 70, 7);
+    assert.ok(Math.abs(await below() - held) <= 1, 'the stops ride with the sheet');
+    await touch.move(195, y - 70, y, 7);
+    await page.waitForTimeout(150);
+    await touch.up();
+    await atRest(page, 'half');
+    assert.equal(await list.evaluate(element => element.scrollTop), scrolled, 'the list is where it was scrolled to');
+
+    const onScreen = (await edges(page, last)).bottom;
+    await restSheet(page, 'full');
+    await sheetSettled(page);
+    assert.ok(Math.abs((await edges(page, last)).bottom - onScreen) <= 1, 'the last stop is where it was on the screen, with earlier stops above it');
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('caught on its way up, the sheet comes down with the finger', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    const date = '2026-06-14';
+    await hostTrip(page, { id: 'catch', title: 'Harbor day', start: date, end: date, stops: dayOfStops(date, harbor) });
+    await page.locator('.leaflet-marker-icon').nth(7).waitFor();
+    await sheetSettled(page);
+    const touch = await finger(page);
+    await page.locator('#sheetHandle').click();
+    // The full sheet stops 64px under the top of the screen. Close to it the sheet is slow enough to touch.
+    await page.waitForFunction(() => document.getElementById('panel')!.getBoundingClientRect().top < 104);
+    assert.ok(await page.locator('#panel').evaluate(panel => panel.getAnimations().length > 0), 'the sheet is still rising');
+    await touch.down(195, 110);
+    await touch.move(195, 110, 270, 10);
+    assert.equal(await page.locator('#panel').evaluate(panel => panel.getAnimations().length), 0);
+    const caught = (await edges(page, '#panel')).top;
+    assert.ok(caught > 180 && caught < 244, `the sheet left its rise and followed the finger down: ${caught}px`);
+    await page.waitForTimeout(150);
+    await touch.up();
+    await atRest(page, 'half');
   } finally {
     await browser.close();
   }

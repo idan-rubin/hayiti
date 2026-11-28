@@ -28,8 +28,8 @@ export async function backUpTrip(page: Page) {
   await page.locator('#export').click();
 }
 
-/** On a phone the list is a sheet over the map. The handle raises it over the map and lowers it again. */
+/** On a phone the list is a sheet over the map. The handle raises it over the map and lowers it again. Returns once it rests. */
 export async function restSheet(page: Page, stop: 'half' | 'full') {
   if (await page.locator('body').getAttribute('data-sheet') !== stop) await page.locator('#sheetHandle').click();
-  await page.locator(`body[data-sheet="${stop}"]`).waitFor();
+  await page.locator(`body[data-sheet="${stop}"]:not([data-sheet-moving])`).waitFor();
 }
