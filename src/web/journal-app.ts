@@ -145,7 +145,6 @@ let routeBounds = L.latLngBounds([]),
 const heading = () => {
   const dates = $('dayReel').parentElement!,
     status = $('status');
-  // A short window moves a standing status below the list, where it is no part of the heading.
   if (dates.hidden && status.offsetHeight) {
     const style = getComputedStyle(status);
     if (style.order === '0') return status.offsetTop + status.offsetHeight + parseFloat(style.marginBlockEnd);
@@ -852,7 +851,6 @@ shortWindow.addEventListener('change', keepInView);
 function reveal(id: string, target: 'row' | 'pin') {
   const mark = marks.get(id),
     covered = sheet.narrow && sheet.stop === 'full';
-  // Leaflet has already opened or closed the pin's popup by the time the pin's click arrives here.
   const letGo = selected === id && (target === 'pin' ? !covered && !!mark?.isPopupOpen() : !mark?.isPopupOpen());
   selected = letGo ? '' : id;
   for (const [key, row] of rows) row.classList.toggle('activeStop', key === selected);
