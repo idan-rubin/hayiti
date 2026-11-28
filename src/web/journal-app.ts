@@ -158,14 +158,20 @@ const heading = () => {
 const firstStopsRoom = 16;
 // Must match the short window's media query in journal.css, where the whole panel scrolls in place of the list.
 const shortWindow = matchMedia('(max-height: 540px)');
-const sheet = createSheet($('panel'), $('sheetHandle'), map.getContainer().parentElement!, heading, () =>
-  heading() + firstStopsRoom * parseFloat(getComputedStyle(document.documentElement).fontSize), from => {
+const sheet = createSheet({
+  panel: $('panel'),
+  handle: $('sheetHandle'),
+  heading: document.querySelector<HTMLElement>('.top')!,
+  list: document.querySelector<HTMLElement>('.listbody')!,
+  foot: document.querySelector<HTMLElement>('.toolbar')!,
+  behind: map.getContainer().parentElement!
+}, heading, () => heading() + firstStopsRoom * parseFloat(getComputedStyle(document.documentElement).fontSize), from => {
   fitRoute();
   if (from === 'peek' && shortWindow.matches) keepInView();
 });
 new ResizeObserver(() => {
   if (!sheet.narrow || sheet.stop === 'full') return;
-  sheet.refreshHeight();
+  sheet.refresh();
   fitPopupPadding();
   if (openPopup) updatePopup(openPopup);
 }).observe($('status'), { box: 'border-box' });
@@ -409,7 +415,7 @@ function fitTitle() {
   return title.style.fontSize !== before;
 }
 new ResizeObserver(() => {
-  if (fitTitle()) sheet.relabel();
+  if (fitTitle()) sheet.refresh();
 }).observe($('title').parentElement!);
 let shownTripId = '';
 function render() {
@@ -731,7 +737,7 @@ function draw() {
   $('dayNote').hidden = !$('dayNote').textContent;
   renderDayDetails(details);
   // Measure the new heading, stops and actions together before the scheduled map fit.
-  sheet.relabel();
+  sheet.refresh();
 }
 
 function reviewExplanation(stop: Stop) {
@@ -1956,7 +1962,7 @@ $('edit').addEventListener('cancel', () => {
   photoBusy = false;
 });
 function localizeControls() {
-  sheet.relabel();
+  sheet.refresh();
   for (const [direction, hebrew, english] of [['in', 'התקרבות', 'Zoom in'], ['out', 'התרחקות', 'Zoom out']]) {
     const zoom = map.getContainer().querySelector<HTMLElement>('.leaflet-control-zoom-' + direction);
     if (!zoom) continue;
