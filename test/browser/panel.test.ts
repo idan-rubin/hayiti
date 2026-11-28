@@ -1322,8 +1322,12 @@ await test('a finger on a rising sheet stops it there, and the sheet then follow
     const touch = await finger(page);
     const top = async () => (await edges(page, '#panel')).top;
     // The full sheet stops 64px under the top of the screen. From 128px down, its handle or the trip name is under a finger at 130px.
+    // The rise is slowed tenfold, so the finger finds the sheet still on its way however busy the machine is.
     const rising = async () => {
       await page.locator('#sheetHandle').click();
+      await page.evaluate(() => {
+        for (const animation of document.getAnimations()) animation.updatePlaybackRate(.1);
+      });
       await page.waitForFunction(() => document.getElementById('panel')!.getBoundingClientRect().top < 128);
     };
     await rising();
