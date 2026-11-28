@@ -101,99 +101,13 @@ See the [privacy policy](https://hayiti-beta.cocoacoati256.chatgpt.site/privacy.
 - An entry the evidence cannot settle waits under **Visits to confirm** until you decide.
 - Walking distances are estimates.
 
----
+## Learn more
 
-# Reference
+- [How hayiti reads your evidence](docs/evidence.md) covers imports, photos, matching, stop order, Google Pins and sharing.
+- [For agents](docs/agents.md) covers the MCP tools and generating directions with OSRM.
+- [Hosted integration](docs/hosting.md) covers what a host provides to run the journal.
+- [Contributing](docs/CONTRIBUTING.md) covers building from source, finding your way around the code and the checks to run.
 
-## How hayiti reads your evidence
-
-- **Imports.** Create or select a trip before importing transactions (`.csv`), calendar events (`.ics`) or email (`.eml`). Include a transaction date. A payment channel such as `in store` or `online` identifies the type of purchase even when the merchant name is missing. A trip backup (`.json`) can open a trip in an empty journal. You can also place a pin by hand.
-- **Photos.** On each day, photo locations within 100 metres of a saved photo pin share that pin. The earliest known capture supplies the displayed pin. The grouping radius stays fixed, so a walk across several blocks can still add new stops.
-- **Matching.** hayiti checks the day and source reference before adding a stop. Independent records with matching places, compatible times and compatible addresses can corroborate one visit. Ambiguous matches stay separate for review.
-- **Order and distance.** The suggested order uses dates, times, the traveler's ordering rules and locations. For a plausible walk, even across a city boundary, the agent looks up pedestrian directions. For a ride matched to a taxi receipt, it looks up driving directions. If directions are unavailable, the map keeps the saved route or draws a line between the stops. Only saved walking routes count toward walking distance.
-- **More about this day.** The panel starts collapsed when the day has numbered stops, and opens automatically when it only has additional entries.
-- **Google Pins.** Ask ChatGPT to add saved places from a Google Maps list it can read. A pin appears on its assigned day and in the trip overview, independently of visit counts and route distances. Pins without a known trip day appear in the overview, where you can assign a day yourself. A save timestamp, when available, records when you bookmarked the place. Removing a pin keeps it out of later imports for that trip. To bring it back, ask ChatGPT to restore that pin from the original list, or import a file containing it and choose **Restore a removed pin** in the preview.
-- **Source status.** The journal can record dated checks for Finances, Gmail, Calendar and Drive. Finances distinguishes a disconnected source, missing credit or debit accounts, zero transactions and purchases without a mappable place. The agent reports access to photo libraries and Google Maps lists separately.
-- **Sharing.** You can choose a general place, such as a market, and use an approximate pin on the shared map. The share keeps your chosen place name and omits its street address. A downloaded copy stays with its recipient.
-- **Offline.** Saving a stop with an address and no map pin looks the address up and adds the pin. Offline, pins and routes are drawn without the streets. Place names on the street map follow the journal's language, English or Hebrew, and fall back to the local name.
-
-## For agents
-
-Agents connecting over MCP receive the trip-building instructions during initialization. The [Map My Trip skill](skills/map-my-trip/SKILL.md) covers source checks, identifying the correct venue, resolving visit order, and saving the route. For an untimed purchase the agent checks branch-specific hours and the traveler's account before using distance to break a tie. A booking time or a bank posting can differ from the time of a visit.
-
-ChatGPT connects to the hosted journal using OAuth and the [MCP connection manifest](directory/mcp.json). With hayiti connected, try asking “Which trips are in my journal?” or “Where did I go on the first day of my trip?” ChatGPT reads trips saved to your hosted account. The portable journal keeps its own copy.
-
-ChatGPT uses `list_trips`, `get_day` and `add_trip_stops` to reconcile approved visits. `list_google_pins` pages through saved places, and `restore_google_pin` brings back one the traveler removed, only at their request. When the traveler supplies a missing branch or chooses a general place label, `correct_stop_location` updates the existing stop using the revision from `get_day`. The agent uses `set_day_routes` to save estimated paths for adjacent stops on a day. A proposed order can be saved with the paths in the same operation. Supply the previously read and proposed sequences of mapped visit, pickup and drop-off IDs in `order: {previous, next}`. A mismatch prompts a fresh read before applying changes.
-
-If a traveler identifies a misclassified taxi ride, read `get_day` and pass its `revision` as `expectedRevision` to `set_day_routes`. Set `correctTaxi: true` on that exact leg and supply walking directions or an explicit gap. The former pickup and drop-off become ordinary visits. They can then be reordered independently. Portable route files accept the same correction flag on the leg.
-
-### Generate directions with OSRM
-
-An agent with access to an OSRM-compatible router can use the bundled TypeScript adapter. Configure the route URLs for the pedestrian and driving datasets available to you. OSRM's travel mode depends on the profile used to prepare each dataset. The adapter also checks the travel mode returned by the router. [OSRM API documentation](https://project-osrm.org/docs/v5.24.0/api/)
-
-For example, two local OSRM instances might serve the pedestrian and driving datasets on ports 5001 and 5002. A plan contains only the pairs that need directions. Each pair identifies the adjacent stop IDs and endpoints in latitude, longitude order. Omit `type` for an estimated walk or specify `taxi` for a known ride.
-
-```json
-{"tripId":"example","days":[{"date":"2026-03-12","legs":[{"a":"cafe","b":"museum","from":[51.92,4.48],"to":[51.918,4.476]}]}]}
-```
-
-```sh
-HAYITI_WALK_ROUTE_URL=http://localhost:5001/route/v1/foot \
-HAYITI_DRIVE_ROUTE_URL=http://localhost:5002/route/v1/driving \
-node scripts/route-trip.ts < plan.json > routes.json
-```
-
-Save each day's `routes` with `set_day_routes`, or open **Sources and import → Files** and import the package into the matching trip. A routing service receives endpoint coordinates. The adapter makes sequential requests and reuses repeated coordinate pairs within the same run. Pairs with no usable route are omitted and reported on stderr, preserving their previous display. A service failure stops the run before it emits a package.
-
-## Build from source
-
-You need Node.js 26 LTS and npm. Node.js 24.12 or later on the 24.x line also works, and CI checks both. From the repository root, run these commands.
-
-```sh
-npm ci
-npm run build
-```
-
-Open `dist/web/Hayiti.html` directly in your browser. The build also creates `dist/web/Hayiti.zip` for distribution and `dist/server/app.mjs` for the hosted journal.
-
-TypeScript 7 checks the application, tests and build scripts. Type-aware ESLint uses the TypeScript 6 compiler API.
-
-## Reading the code
-
-| Start here | Responsibility |
-| --- | --- |
-| [Trip and Stop](src/domain/core.ts) | Typed domain model, validation and evidence matching |
-| [Importers](src/domain/importers.ts) | CSV, calendar and pasted evidence, plus suggested stop order |
-| [Daily route](src/domain/daily-route.ts) | Map sequence and walking-distance calculations |
-| [Sharing](src/domain/share-format.ts) | Builds a shareable snapshot from an explicit list of allowed fields |
-| [Journal UI](src/web/journal-app.ts) | The browser application |
-| [HTTP entry point](src/server/app.ts) | Routes authenticated journal requests, MCP requests and shared views |
-| [Agent tools](src/server/tools.ts) | The MCP tools and their input schemas |
-| [Object storage](src/server/storage.ts) | Per-user records and conditional writes that prevent lost edits |
-| [Tests](test) | Domain, server and browser suites |
-
-## Hosted integration
-
-The build produces browser assets in `dist/web/` and an ES module in `dist/server/app.mjs`. A host calls `handleRequest(request, bindings, verifiedUserId, serveAsset)`. The host authenticates the session or OAuth token and supplies the verified user ID, or `null` for anonymous requests. Configure the sign-in endpoint on that host. Running the portable file needs no account.
-
-Provide a private R2-compatible `BUCKET` and your HTTPS `PUBLISHER_ORIGIN`. To enable hosted sharing, set `HAYITI_SHARE_RELAY` as a host secret. An optional companion journal can set the same secret and use its own origin as `RELAY_ORIGIN` on the publisher. Use the same publisher origin on both hosts. See [the binding types](src/server/storage.ts).
-
-## Definition of done
-
-From a checkout with dependencies installed, run the same checks as CI.
-
-```sh
-npm run check
-npx --no-install playwright-core install chromium
-npm run test:browser
-```
-
-- `npm run check` verifies the TypeScript source policy, type checking and ESLint, runs the domain and server tests, and builds the portable and hosted artifacts.
-- `npm run test:browser` runs the portable and hosted journals in Chromium against local fixtures, with outside network requests blocked.
-- Before merging, the branch must be up to date with `main`, and **Verify hayiti**, **Scan TypeScript** and **CodeQL** must pass on GitHub. [CI workflow](.github/workflows/ci.yml) · [CodeQL workflow](.github/workflows/codeql.yml)
-
-## Contributing
-
-Use a branch and open a pull request. Describe the user-visible behavior and add a regression test for a bug fix. Use fictional trips in issues, pull requests and fixtures.
+## License
 
 hayiti's source is licensed under [MIT](LICENSE). Leaflet, MapLibre GL JS and the MapLibre GL Leaflet layer retain their upstream licenses: [Leaflet](public/vendor/leaflet-LICENSE), [MapLibre GL JS](public/vendor/maplibre-gl-LICENSE.txt), [MapLibre GL Leaflet](public/vendor/maplibre-gl-leaflet-LICENSE.txt). The street map comes from [OpenFreeMap](https://openfreemap.org/) and uses OpenMapTiles and OpenStreetMap contributors’ data. Satellite imagery uses the [2016 Sentinel-2 cloudless mosaic from EOX](https://cloudless.eox.at/). The terrain layer uses [OpenTopoMap](https://opentopomap.org/about). The map displays credits for the active provider. See [security reporting](SECURITY.md).
