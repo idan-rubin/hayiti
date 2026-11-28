@@ -35,21 +35,20 @@ const sheetSettled = (page: Page) => page.waitForFunction(() => {
   return Math.abs(sheet.height - parseFloat(document.documentElement.style.getPropertyValue('--sheet'))) < 1;
 });
 
-// A real touch, which the page hears as pointer events. Each event is stamped a frame after the last,
-// so a flick has the speed the test gives it however busy the machine is.
+// Give touch events explicit times so a flick has the same speed on a busy machine.
 async function finger(page: Page) {
   const session = await page.context().newCDPSession(page);
   let stamp = 0;
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: [x: number, y: number]) =>
-    session.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [], timestamp: stamp += .016 });
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: [x: number, y: number], elapsedMs = 16) =>
+    session.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [], timestamp: stamp += elapsedMs / 1000 });
   return {
     down(x: number, y: number) {
       stamp = Date.now() / 1000;
       return touch('touchStart', [x, y]);
     },
-    async move(x: number, from: number, to: number, steps: number) {
+    async move(x: number, from: number, to: number, steps: number, durationMs = steps * 16) {
       for (let step = 1; step <= steps; step++) {
-        await touch('touchMove', [x, from + (to - from) * step / steps]);
+        await touch('touchMove', [x, from + (to - from) * step / steps], durationMs / steps);
         // The browser reports one move a frame.
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
@@ -1209,18 +1208,21 @@ await test('a flick sends the sheet on to the next height, and a lowered sheet o
     await page.locator('.leaflet-marker-icon').nth(7).waitFor();
     await sheetSettled(page);
     const touch = await finger(page);
-    // 80px in four frames. Position alone would leave the sheet where it was each time.
-    const flick = async (direction: 1 | -1, stop: string) => {
+    // The same 80px flick can arrive as one move or several. Position alone would leave the sheet where it was.
+    const flick = async (direction: 1 | -1, stop: string, steps: number) => {
       const y = (await edges(page, '#sheetHandle')).top + 10;
       await touch.down(195, y);
-      await touch.move(195, y, y + direction * 80, 4);
+      await touch.move(195, y, y + direction * 80, steps, 64);
       await touch.up();
-      await atRest(page, stop);
+      await page.locator('body:not([data-sheet-moving])').waitFor();
+      assert.equal(await page.locator('body').getAttribute('data-sheet'), stop);
     };
-    await flick(-1, 'full');
-    await flick(1, 'half');
-    await flick(1, 'peek');
-    await flick(-1, 'half');
+    for (const steps of [1, 4]) {
+      await flick(-1, 'full', steps);
+      await flick(1, 'half', steps);
+      await flick(1, 'peek', steps);
+      await flick(-1, 'half', steps);
+    }
   } finally {
     await browser.close();
   }
@@ -1335,6 +1337,13 @@ await test('a finger on a rising sheet stops it there, and the sheet then follow
     await atRest(page, 'full');
 
     await restSheet(page, 'half');
+    const list = page.locator('.listbody');
+    const scrollBeforeRise = await list.evaluate(el => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    });
+    const last = '#stops .stop:last-child';
+    const beforeRise = await edges(page, last);
     await rising();
     await touch.down(60, 130);
     const held = await top();
@@ -1344,6 +1353,8 @@ await test('a finger on a rising sheet stops it there, and the sheet then follow
     await touch.rest();
     await touch.up();
     await atRest(page, 'half');
+    assert.equal(await list.evaluate(el => el.scrollTop), scrollBeforeRise);
+    assert.deepEqual(await edges(page, last), beforeRise, 'returning to the original height keeps the last stop in place');
   } finally {
     await browser.close();
   }

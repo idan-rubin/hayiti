@@ -42,6 +42,7 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let stop: SheetStop = 'half',
     rested: SheetStop = stop,
+    scrollAtRest = 0,
     drag: { pointer: number, y: number, from: number, moved: boolean, caught: boolean, trail: [time: number, y: number][] } | null = null,
     dragged = false,
     // While the sheet moves: the height it is laid out at, the lowest it rests, and how far the foot rises before it meets the heading.
@@ -92,6 +93,7 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
       return shown;
     }
     const shown = panel.getBoundingClientRect().height;
+    scrollAtRest = list.scrollTop;
     box = heights().full;
     document.body.dataset.sheetMoving = '';
     // In a short window the lowered sheet is no scroller, and a browser may hand back the offset it had before.
@@ -117,12 +119,15 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
     part.getClientRects().length ? part.getBoundingClientRect().top - frame.getBoundingClientRect().top : NaN;
   function go(next: SheetStop, speed = 0, done?: () => void) {
     drag = null;
+    const returning = next === rested && stop !== rested;
     const from = loosen(), moved = parts(), seats = moved.map(seat);
     for (const animation of glides.splice(0)) animation.cancel();
     stop = next;
     mark();
     const to = heights()[next], away = from - to, push = speed + spring * away;
     lay(to);
+    // A taller layout can clamp the scroll offset. The original layout can hold it again.
+    if (returning) list.scrollTop = scrollAtRest;
     gauge();
     ground(Math.min(from, to));
     const times: number[] = [];
@@ -165,7 +170,7 @@ export function createSheet({ panel, handle, heading, list, foot, behind }: Shee
       // A pause alone waits for the next frame. Setting the time holds the sheet where it is now.
       animation.currentTime = animation.currentTime;
     }
-    drag = { pointer: event.pointerId, y: event.clientY, from: 0, moved: false, caught, trail: [] };
+    drag = { pointer: event.pointerId, y: event.clientY, from: 0, moved: false, caught, trail: [[event.timeStamp, event.clientY]] };
     dragged = caught;
     event.target.setPointerCapture(event.pointerId);
   });
