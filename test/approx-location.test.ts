@@ -4,7 +4,7 @@ import { cleanTrip } from '../src/domain/core.ts';
 import { correctStopLocation, prepareApproximateLocation, updateRoutesForStopEdit } from '../src/domain/stop-location.ts';
 import { readSharedRoute, shareableTrip } from '../src/domain/share-format.ts';
 import { journalAPI } from '../src/server/journal-api.ts';
-import { loadState, storeState } from '../src/server/storage.ts';
+import { loadState } from '../src/server/storage.ts';
 import { MemoryBucket } from './memory-bucket.ts';
 
 const date = '2026-06-14';
@@ -115,7 +115,7 @@ await test('an explicitly empty address switches to an approximate point and ide
 
 await test('hosted approximation rejects the original point, respects revisions and retries safely', async () => {
   const bucket = new MemoryBucket(), trip = fixture();
-  const revision = await storeState(bucket, 'traveler', [trip], '');
+  const revision = await bucket.seedJournal('traveler', [trip]);
   async function correct(args: Record<string, unknown>) {
     const response = await journalAPI(new Request('https://hayiti.test/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

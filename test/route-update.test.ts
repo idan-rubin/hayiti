@@ -5,7 +5,7 @@ import { routeStops } from '../src/domain/daily-route.ts';
 import { prepareTripBackup } from '../src/domain/importers.ts';
 import { prepareRouteImport, setDayRoutes } from '../src/domain/route-update.ts';
 import { journalAPI } from '../src/server/journal-api.ts';
-import { loadState, storeState } from '../src/server/storage.ts';
+import { loadState } from '../src/server/storage.ts';
 import { MemoryBucket } from './memory-bucket.ts';
 
 const date = '2026-05-03';
@@ -142,7 +142,7 @@ await test('reject invalid, reversed, cross-day, off-route or implausible segmen
 await test('authenticated route writes are isolated, idempotent and verified by get_day', async () => {
   const bucket = new MemoryBucket();
   const trip = example();
-  await storeState(bucket, 'alice', [trip], '');
+  await bucket.seedJournal('alice', [trip]);
   const args = { tripId: trip.id, date, routes: [walking, cab] };
   function call(name: string, owner: string | null) {
     const req = new Request('https://example.test/mcp', {
@@ -259,7 +259,7 @@ await test('portable order previews validate every day before changing any ranks
 
 await test('an agent can persist a new order with no replacement geometry and safely retry', async () => {
   const bucket = new MemoryBucket(), trip = example();
-  const revision = await storeState(bucket, 'alice', [trip], '');
+  const revision = await bucket.seedJournal('alice', [trip]);
   const args = { tripId: trip.id, date, routes: [], order };
   const save = () => journalAPI(new Request('https://example.test/mcp', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -347,7 +347,7 @@ await test('get_day exposes only the IDs of separated taxi rides on the requeste
   // Only the first ride is still separated.
   trip.stops.find(s => s.id === 'lunch')!.rank = 6;
   const bucket = new MemoryBucket();
-  await storeState(bucket, 'owner', [trip], '');
+  await bucket.seedJournal('owner', [trip]);
   const read = async (day: string) => {
     const request = new Request('https://example.test/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -446,7 +446,7 @@ await test('MCP requires the read revision to correct a taxi and accepts an exac
   const trip = example(), bucket = new MemoryBucket();
   for (const stop of trip.stops) if (stop.kind === 'pickup' || stop.kind === 'dropoff') stop.kind = 'visit';
   setDayRoutes(trip, date, [cab]);
-  await storeState(bucket, 'alice', [trip], '');
+  await bucket.seedJournal('alice', [trip]);
   const call = async (name: string, args: Record<string, unknown>) => (await (await journalAPI(new Request('https://example.test/mcp', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { tripId: trip.id, date, ...args } } })

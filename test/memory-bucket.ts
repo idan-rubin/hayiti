@@ -1,8 +1,13 @@
-import type { Bucket, StoredObject, WriteOptions } from '../src/server/storage.ts';
+import type { Trip } from '../src/domain/core.ts';
+import { loadState, storeState, type Bucket, type StoredObject, type WriteOptions } from '../src/server/storage.ts';
 
 /** The conditional put mirrors R2's compare-and-swap behavior used by journal and link writes. */
 export class MemoryBucket implements Bucket {
   private items = new Map<string, StoredObject>();
+  async seedJournal(owner: string, trips: Trip[]) {
+    const { rev } = await loadState(this, owner);
+    return storeState(this, owner, trips, rev);
+  }
   async get(key: string) {
     return this.items.get(key) ?? null;
   }

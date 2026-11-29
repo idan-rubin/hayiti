@@ -38,7 +38,7 @@ await test('the literal published v1 journal remains readable and retains its me
   const seeded = await bucket.put(key, raw);
   assert.ok(seeded);
   const loaded = await loadPublishedV1(bucket);
-  assert.equal(loaded.rev, seeded.etag);
+  assert.notEqual(loaded.rev, seeded.etag);
   assertRetained(loaded.trips, fixture.trips);
   const changed = loaded.trips.map(trip => ({ ...trip, title: 'Renamed by the current app' }));
   const rev = await storeState(bucket, owner, changed, loaded.rev);
@@ -67,7 +67,7 @@ await test('a literal v1 full-save client cannot overwrite a later journal schem
   assert.equal(response.status, journalSchemaVersion === 1 ? 200 : 426);
   if (journalSchemaVersion !== 1) {
     assert.match((await response.json()).error, /reload/i);
-    assert.equal((await bucket.get(key))?.etag, rev);
+    assert.equal((await loadState(bucket, owner)).rev, rev);
     assert.equal(await (await bucket.get(key))!.text(), before);
   } else assertRetained((await loadState(bucket, owner)).trips, fixture.trips);
 });

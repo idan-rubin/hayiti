@@ -6,7 +6,7 @@ import { chromium, type Page, type Route } from 'playwright-core';
 import { journalAPI } from '../../src/server/journal-api.ts';
 import { cleanTrip } from '../../src/domain/core.ts';
 import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
-import { loadState, storeState } from '../../src/server/storage.ts';
+import { loadState } from '../../src/server/storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, refuseGuestWrites } from './guest-storage-helpers.ts';
 import { backUpTrip, chooseLanguage, editMappedStop, openMenu, toggleWholeTrip } from './journal-controls.ts';
@@ -2210,7 +2210,7 @@ await test('approximating a hosted pin requires an area point and clears its str
         edges: [{ a: 'shop', b: 'museum', type: 'walk', line: [[51.922, 4.481], [51.924, 4.484]], m: 350 }]
       });
       const bucket = new MemoryBucket();
-      const revision = await storeState(bucket, 'traveler', [trip], '');
+      const revision = await bucket.seedJournal('traveler', [trip]);
       await hostJournal(page, async route => {
         const request = route.request();
         const response = await journalAPI(new Request(request.url(), {
@@ -2255,7 +2255,7 @@ await test('editing private notes on an already approximate hosted stop keeps it
       stops: [{ id: 'market', date, name: 'Carmel Market', address: 'Market neighborhood', xy: [32.068, 34.769], approx: true }]
     });
     const bucket = new MemoryBucket();
-    await storeState(bucket, 'traveler', [trip], '');
+    await bucket.seedJournal('traveler', [trip]);
     await hostJournal(page, async route => {
       const request = route.request();
       const response = await journalAPI(new Request(request.url(), {

@@ -35,7 +35,7 @@ function mcp(bucket: MemoryBucket, name: string, args: unknown) {
 
 await test('an older browser cannot strip fields from a newer journal with a full save', async () => {
   const bucket = new MemoryBucket(), trip = tripFixture();
-  const rev = await storeState(bucket, owner, [trip], '');
+  const rev = await bucket.seedJournal(owner, [trip]);
   const before = await bucket.get(key);
   assert.ok(before);
   const oldTrip = structuredClone(trip);
@@ -57,7 +57,7 @@ await test('an older browser cannot strip fields from a newer journal with a ful
 
 await test('a current browser reads and saves the versioned format without losing metadata', async () => {
   const bucket = new MemoryBucket(), trip = tripFixture();
-  const rev = await storeState(bucket, owner, [trip], '');
+  const rev = await bucket.seedJournal(owner, [trip]);
   const read = await (await web(bucket)).json();
   assert.equal(read.schemaVersion, schemaVersion);
   assert.equal(read.rev, rev);

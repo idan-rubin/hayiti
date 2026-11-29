@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { chromium, type Page, type Route } from 'playwright-core';
 import { build } from 'esbuild';
 import { journalAPI } from '../../src/server/journal-api.ts';
-import { loadState, storeState } from '../../src/server/storage.ts';
+import { loadState } from '../../src/server/storage.ts';
 import { legacyGuestMarker, temporaryGuestKey } from '../../src/web/guest-storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, readLegacyGuestSources, replaceLegacyGuestAfterCommit, seedLegacyGuestOnce } from './guest-storage-helpers.ts';
@@ -584,7 +584,7 @@ await test('an isolated temporary draft keeps sign-in retry fingerprints until a
     await page.locator('#newTrip:not([disabled])').waitFor();
     await createTemporaryTrip(page, 'Temporary before sign-in');
     const draft = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).trips[0], temporaryGuestKey);
-    await storeState(bucket, 'traveler', [{ ...draft, title: 'Already saved account trip' }], '');
+    await bucket.seedJournal('traveler', [{ ...draft, title: 'Already saved account trip' }]);
     await page.evaluate(() => {
       const login = document.getElementById('login')!;
       login.addEventListener('click', event => event.preventDefault(), { once: true });

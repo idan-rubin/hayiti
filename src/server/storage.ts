@@ -37,6 +37,12 @@ export interface Bindings {
   HAYITI_SHARE_RELAY?: string;
 }
 const journalKey = (owner: string) => 'journal/' + encodeURIComponent(owner);
+// Even an unsaved journal needs a revision that belongs to the account that read it.
+async function journalRevision(owner: string, object: ObjectInfo | null) {
+  const input = new TextEncoder().encode(JSON.stringify([owner, object?.etag ?? null]));
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  return 'v1.' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 async function readStoredTrips(object: StoredObject): Promise<unknown[]> {
   const stored: unknown = JSON.parse(await object.text());
   if (!isRecord(stored)) throw Error('Invalid journal');
@@ -46,20 +52,16 @@ async function readStoredTrips(object: StoredObject): Promise<unknown[]> {
 }
 export async function loadState(bucket: Bucket, owner: string): Promise<Journal> {
   const object = await bucket.get(journalKey(owner));
-  if (!object) return {
-    trips: [],
-    rev: ''
-  };
-  const trips = await readStoredTrips(object);
   return {
-    trips: trips.map(cleanTrip),
-    rev: object.etag
+    trips: object ? (await readStoredTrips(object)).map(cleanTrip) : [],
+    rev: await journalRevision(owner, object)
   };
 }
 export async function storeState(bucket: Bucket, owner: string, trips: unknown, rev: unknown): Promise<string> {
   if (typeof rev !== 'string' || !Array.isArray(trips) || trips.length > 60) throw Error('Invalid journal');
   const existing = await bucket.get(journalKey(owner));
   if (existing) await readStoredTrips(existing);
+  if (rev !== await journalRevision(owner, existing)) throw Error('CONFLICT');
   const clean = trips.map(cleanTrip);
   if (new Set(clean.map(t => t.id)).size !== clean.length) throw Error('טיול כפול');
   const body = JSON.stringify({
@@ -68,12 +70,12 @@ export async function storeState(bucket: Bucket, owner: string, trips: unknown, 
   });
   if (body.length > journalCharacterLimit) throw Error('היומן גדול מדי');
   const object = await bucket.put(journalKey(owner), body, {
-    onlyIf: rev ? {
-      etagMatches: rev
+    onlyIf: existing ? {
+      etagMatches: existing.etag
     } : {
       etagDoesNotMatch: '*'
     }
   });
   if (!object) throw Error('CONFLICT');
-  return object.etag;
+  return journalRevision(owner, object);
 }
