@@ -9,10 +9,11 @@ import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
 import { loadState } from '../../src/server/storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, refuseGuestWrites } from './guest-storage-helpers.ts';
-import { backUpTrip, chooseLanguage, editMappedStop, openMenu, toggleWholeTrip } from './journal-controls.ts';
+import { backUpTrip, chooseLanguage, chooseSignIn, editMappedStop, openMenu, toggleWholeTrip } from './journal-controls.ts';
 
 // An https origin keeps the page a secure context, as the hosted journal is.
 const origin = 'https://hayiti.test';
+const accountFields = { schemaVersion: journalSchemaVersion, journalId: 'test-journal' };
 const types: Record<string, string> = {
   html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', ico: 'image/x-icon', json: 'application/json'
 };
@@ -179,14 +180,6 @@ async function refreshJournal(page: Page) {
   await page.locator('#reload').click();
   await page.locator('#sources [data-close]').click();
 }
-// Chooses Sign in the way a traveler does. The test answers the sign-in itself, so the navigation is held back.
-async function chooseSignIn(page: Page) {
-  await page.locator('#login').evaluate((link: HTMLAnchorElement) => {
-    link.addEventListener('click', event => event.preventDefault(), { once: true });
-    link.click();
-  });
-}
-
 async function createTrip(page: Page, title: string, date?: string) {
   await page.locator('#newTrip').click();
   await page.locator('#tripForm [name=title]').fill(title);
@@ -202,7 +195,7 @@ await test('an account journal leaves the tab when its session ends and never be
     let signedIn = true;
     const account = { id: 'account', title: 'Account trip', start: '2026-06-14', end: '2026-06-14', stops: [] };
     await hostJournal(page, route => signedIn
-      ? route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [account], rev: 'r1' } })
+      ? route.fulfill({ json: { ...accountFields, trips: [account], rev: 'r1' } })
       : route.fulfill({ status: 401, json: { error: 'Authentication required' } }));
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#title').filter({ hasText: 'Account trip' }).waitFor();
@@ -231,7 +224,7 @@ await test('guest edits to an untitled account trip get a distinct name in the p
     const saved: { trips: { title: string; stops: unknown[] }[] }[] = [];
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401, json: { error: 'Authentication required' } });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } });
       saved.push(route.request().postDataJSON());
       return route.fulfill({ json: { rev: 'r2' } });
     });
@@ -274,7 +267,7 @@ await test('a save that fails after the session ended does not bring the account
         await held;
         return route.fulfill(signedOut);
       }
-      return route.fulfill(signedIn ? { json: { schemaVersion: journalSchemaVersion, trips: [account], rev: 'r1' } } : signedOut);
+      return route.fulfill(signedIn ? { json: { ...accountFields, trips: [account], rev: 'r1' } } : signedOut);
     });
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#title').filter({ hasText: 'Account trip' }).waitFor();
@@ -289,12 +282,12 @@ await test('a save that fails after the session ended does not bring the account
     await page.locator('#status').filter({ hasText: 'You are signed out' }).waitFor();
     const failed = page.waitForResponse(response => response.request().method() === 'POST');
     release();
-    await page.locator('#config .form-error').filter({ hasText: /edit was not saved/i }).waitFor();
+    await page.locator('#status').filter({ hasText: /edit was not saved/i }).waitFor();
     await (await failed).finished();
 
     assert.notEqual(await page.locator('#title').textContent(), 'Account trip');
     assert.equal(await page.locator('#trips option').count(), 0);
-    await page.locator('#config [data-close]').click();
+    assert.equal(await page.locator('#config').isVisible(), false);
     await createTrip(page, 'Guest trip');
     const draft = await readGuestRecord(page);
     assert.ok(draft);
@@ -315,7 +308,7 @@ await test('retrying sign-in after a lost reply does not add the guest copy twic
       posts = 0;
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401, json: { error: 'Authentication required' } });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: account, rev: 'r' + posts } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: account, rev: 'r' + posts } });
       account = route.request().postDataJSON().trips;
       // The server stores the first save, but its reply never reaches the browser.
       return ++posts === 1 ? route.abort() : route.fulfill({ json: { rev: 'r' + posts } });
@@ -379,7 +372,7 @@ await test('refreshing after signing in elsewhere adds the guest trip with its s
     const saved: { trips: { stops: { name: string }[] }[] }[] = [];
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401, json: { error: 'Authentication required' } });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [], rev: '' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [], rev: '' } });
       saved.push(route.request().postDataJSON());
       return route.fulfill({ json: { rev: 'r1' } });
     });
@@ -418,7 +411,7 @@ await test('a refused guest merge keeps the selected trip and day', async () => 
     let signedIn = false;
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401 });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [], rev: '' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [], rev: '' } });
       return route.fulfill({ status: 400, json: { error: 'Invalid journal' } });
     });
     await page.goto(origin + '/journal.html?lang=en');
@@ -444,7 +437,7 @@ await test('when the journal cannot take a guest trip, the traveler can back it 
     const account = { id: 'account', title: 'Account trip', start: '2026-06-14', end: '2026-06-14', stops: [] };
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401, json: { error: 'Authentication required' } });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [account], rev: 'r1' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [account], rev: 'r1' } });
       return route.fulfill({ status: 400, json: { error: 'Invalid journal' } });
     });
     await page.goto(origin + '/journal.html?lang=en');
@@ -480,7 +473,7 @@ await test('overlapping refreshes share one load: one save, one status, and the 
       if (!signedIn) return route.fulfill({ status: 401, json: { error: 'Authentication required' } });
       if (route.request().method() === 'GET') {
         reads++;
-        return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: account, rev: 'r' + rev } });
+        return route.fulfill({ json: { ...accountFields, trips: account, rev: 'r' + rev } });
       }
       const body = route.request().postDataJSON();
       if (body.rev !== 'r' + rev) return route.fulfill({ status: 409, json: { error: 'CONFLICT' } });
@@ -517,7 +510,7 @@ await test('a refresh started before a save keeps the saved trip and revision', 
     let trips = [{ title: 'First', id: 'first', start: '2026-06-14', end: '2026-06-14', stops: [] }];
     await hostJournal(page, async route => {
       if (route.request().method() === 'GET') {
-        const snapshot = { schemaVersion: journalSchemaVersion, trips, rev };
+        const snapshot = { ...accountFields, trips, rev };
         if (++reads === 2) await held;
         return route.fulfill({ json: snapshot });
       }
@@ -553,7 +546,7 @@ await test('failed sign-in preparation keeps the draft available for backup and 
       let signedIn = false, writes = 0;
       await hostJournal(page, route => {
         if (route.request().method() === 'POST') writes++;
-        return route.fulfill(signedIn ? { json: { schemaVersion: journalSchemaVersion, trips: [], rev: 'r1' } } : { status: 401 });
+        return route.fulfill(signedIn ? { json: { ...accountFields, trips: [], rev: 'r1' } } : { status: 401 });
       });
       await page.goto(origin + '/journal.html?lang=en');
       await createTrip(page, 'Guest trip');
@@ -584,7 +577,7 @@ await test('a non-JSON sign-in failure leaves the guest backup available and ref
     let signedIn = false, writes = 0;
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401 });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [], rev: '' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [], rev: '' } });
       if (++writes === 1) return route.fulfill({ status: 503, contentType: 'text/html', body: '<p>Unavailable</p>' });
       assert.equal(route.request().postDataJSON().trips[0].title, 'Guest trip');
       return route.fulfill({ json: { rev: 'r1' } });
@@ -619,7 +612,7 @@ await test('a sign-in conflict keeps the guest draft until the traveler chooses 
     let signedIn = false, writes = 0;
     await hostJournal(page, async route => {
       if (!signedIn) return route.fulfill({ status: 401 });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [], rev: writes ? 'r2' : 'r1' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [], rev: writes ? 'r2' : 'r1' } });
       if (++writes === 1) {
         await held;
         return route.fulfill({ status: 409 });
@@ -667,7 +660,7 @@ await test('an import acknowledged after refresh closes the dialog and reports i
     let trips = [{ id: 'ta', title: 'Tel Aviv', start: '2026-06-14', end: '2026-06-14', stops: [] }];
     let writes = 0;
     await hostJournal(page, async route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips, rev: writes ? 'newer' : 'original' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips, rev: writes ? 'newer' : 'original' } });
       const body = route.request().postDataJSON();
       trips = body.trips;
       if (++writes === 1) {
@@ -717,7 +710,7 @@ await test('a conflicting edit reads past a stale refresh before reporting the l
       const read = ++reads;
       if (read === 2) await stale;
       const title = read < 3 ? 'Old title' : 'New title';
-      return route.fulfill({ json: { schemaVersion: journalSchemaVersion, rev: read < 3 ? 'r1' : 'r2', trips: [
+      return route.fulfill({ json: { ...accountFields, rev: read < 3 ? 'r1' : 'r2', trips: [
         { id: 'trip', title, start: '2026-06-14', end: '2026-06-14', stops: [] }
       ] } });
     });
@@ -743,6 +736,47 @@ await test('a conflicting edit reads past a stale refresh before reporting the l
   }
 });
 
+await test('a conflict closes the previous account’s trip editor before a new edit can begin', async t => {
+  const browser = await chromium.launch();
+  try {
+    for (const fresh of [true, false]) await t.test(fresh ? 'first trip' : 'same trip ID in both accounts', async () => {
+      const page = await browser.newPage();
+      const bucket = new MemoryBucket();
+      if (!fresh) {
+        const trip = cleanTrip({ id: 'shared-id', title: 'Original trip', start: '2026-06-14', end: '2026-06-14', stops: [] });
+        for (const owner of ['alice', 'bob']) await bucket.seedJournal(owner, [trip]);
+      }
+      const before = await loadState(bucket, 'bob');
+      let owner = 'alice';
+      await hostJournal(page, async route => {
+        const request = route.request();
+        const response = await journalAPI(new Request(request.url(), {
+          method: request.method(), headers: await request.allHeaders(), body: request.postData()
+        }), bucket, 'web', owner);
+        await route.fulfill({ status: response.status, contentType: 'application/json', body: await response.text() });
+      });
+      await page.goto(origin + '/journal.html?lang=en');
+      await page.locator(fresh ? '#newTrip' : '#settings').click();
+      await page.locator('#tripForm [name=title]').fill('Draft for the original journal');
+      owner = 'bob';
+      await page.locator('#tripForm .primary').click();
+      await page.locator('#status').filter({ hasText: 'Your account changed' }).waitFor();
+      assert.equal(await page.locator('#config').isVisible(), false);
+      assert.deepEqual(await loadState(bucket, owner), before);
+      await page.locator('#newTrip').click();
+      assert.equal(await page.locator('#tripForm [name=title]').inputValue(), '');
+      await page.locator('#tripForm [name=title]').fill('Trip in the current journal');
+      await page.locator('#tripForm .primary').click();
+      await page.locator('#config').waitFor({ state: 'hidden' });
+      assert.deepEqual((await loadState(bucket, owner)).trips.map(trip => trip.title),
+        [...before.trips.map(trip => trip.title), 'Trip in the current journal']);
+      await page.close();
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
 await test('a guest can edit after a lost sign-in reply and refresh the same account trip', async () => {
   const browser = await chromium.launch();
   try {
@@ -751,7 +785,7 @@ await test('a guest can edit after a lost sign-in reply and refresh the same acc
     const saves: { id: string; title: string }[][] = [];
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401 });
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: saves.at(-1) ?? [], rev: 'r' + saves.length } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: saves.at(-1) ?? [], rev: 'r' + saves.length } });
       saves.push(route.request().postDataJSON().trips);
       return saves.length === 1 ? route.abort() : route.fulfill({ json: { rev: 'r2' } });
     });
@@ -786,7 +820,7 @@ await test('an unreadable device draft is retained while a returning traveler ca
     await hostJournal(page, route => {
       if (!signedIn) return route.fulfill({ status: 401 });
       if (route.request().method() === 'POST') posts++;
-      return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } });
+      return route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } });
     });
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#newTrip:not([disabled])').waitFor();
@@ -867,7 +901,7 @@ await test('a hosted journal restores backup routes and reports pins without a l
     const route = { a: 'museum', b: 'market', type: 'walk', line: [[52, 4], [52.001, 4.0005], [52.002, 4.002]], m: 285 };
     let saved = [trip];
     await hostJournal(page, route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: saved, rev: '1' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: saved, rev: '1' } });
       saved = route.request().postDataJSON().trips;
       return route.fulfill({ json: { rev: '2' } });
     });
@@ -989,7 +1023,7 @@ await test('double-clicking Save in trip settings submits once without an alert'
         await held;
         return route.fulfill({ json: { rev: 'r2' } });
       }
-      return route.fulfill({ json: { schemaVersion: journalSchemaVersion, rev: 'r1', trips: [
+      return route.fulfill({ json: { ...accountFields, rev: 'r1', trips: [
         { id: 'ta', title: 'My trip', start: '2026-06-14', end: '2026-06-14', stops: [] }
       ] } });
     });
@@ -1144,7 +1178,7 @@ await test('a form opened for a trip that was deleted elsewhere saves nothing on
         writes++;
         return route.fulfill({ json: { rev: 'r3' } });
       }
-      const answer = { schemaVersion: journalSchemaVersion, trips, rev };
+      const answer = { ...accountFields, trips, rev };
       if (held) await held;
       await route.fulfill({ json: answer });
     });
@@ -1188,7 +1222,7 @@ await test('a form whose trip changed elsewhere says so before it saves over the
         writes.push(route.request().postData() ?? '');
         return route.fulfill({ json: { rev: 'r3' } });
       }
-      const answer = { schemaVersion: journalSchemaVersion, trips: [trip], rev };
+      const answer = { ...accountFields, trips: [trip], rev };
       if (held) await held;
       await route.fulfill({ json: answer });
     });
@@ -1246,7 +1280,7 @@ await test('stops saved elsewhere appear when the traveler returns to the tab', 
     const page = await browser.newPage();
     const trip = { id: 'ta', title: 'Tel Aviv', start: '2026-06-14', end: '2026-06-14', stops: [] as unknown[] };
     let rev = 'r1';
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev } }));
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#status').filter({ hasText: 'up to date' }).waitFor();
     assert.equal(await page.locator('#stops .stopname').count(), 0);
@@ -1320,7 +1354,7 @@ await test('Sign out is offered only while the account journal is open', async (
     const page = await browser.newPage();
     let signedIn = true;
     await hostJournal(page, route => signedIn
-      ? route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [], rev: 'r1' } })
+      ? route.fulfill({ json: { ...accountFields, trips: [], rev: 'r1' } })
       : route.fulfill({ status: 401, json: { error: 'Authentication required' } }));
     await page.goto(origin + '/journal.html?lang=en');
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
@@ -1344,7 +1378,7 @@ await test('the mobile sheet keeps the date reel on one row and the day actions 
   try {
     const page = await browser.newPage({ hasTouch: true });
     const trip = { id: 'toolbar', title: 'Toolbar trip', start: '2026-06-14', end: '2026-06-16', stops: [] };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     for (const lang of ['he', 'en']) {
       await page.goto(origin + '/journal.html?lang=' + lang);
       const toolbar = page.locator('.toolbar');
@@ -1425,7 +1459,7 @@ await test('the date reel turns through the days, and the day count follows it b
   try {
     const page = await browser.newPage({ hasTouch: true });
     const trip = { id: 'ordinal', start: '2026-10-20', end: '2026-11-19', stops: [{ id: 'a', name: 'Market', date: '2026-10-22', xy: [51.92, 4.48] }] };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     const reel = page.locator('#dayReel');
     const progress = page.locator('#dayProgress');
     const shown = () => reel.evaluate(wheel => {
@@ -1496,7 +1530,7 @@ await test('a one-day trip announces the whole-trip view and reopens the day fro
     const date = '2026-06-14';
     const trip = { id: 'park', title: 'Harbor day', start: date, end: date,
       stops: [{ id: 'visit', name: 'South park', date, xy: [51.92, 4.48] }] };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     await page.goto(origin + '/journal.html?lang=en');
     const reel = page.getByRole('spinbutton'), dates = page.locator('#tripDate');
     await reel.waitFor();
@@ -1528,7 +1562,7 @@ await test('the mobile bar fits on one row and sign-out, in the menu, requires c
     const trip = { id: 'a', title: 'My trip', start: '2026-06-14', end: '2026-06-14', stops: [] };
     let signedIn = true;
     await hostJournal(page, route => signedIn
-      ? route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } })
+      ? route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } })
       : route.fulfill({ status: 401 }));
     const signOutUrl = origin + '/signout-with-chatgpt?return_to=%2Fjournal.html';
     await page.route(signOutUrl, route => route.fulfill({ contentType: 'text/html', body: 'Signed out' }));
@@ -1819,7 +1853,7 @@ await test('a signed-in journal opens in a browser that blocks storage', async (
       Storage.prototype.removeItem = blocked;
     });
     await hostJournal(page, route => route.fulfill({
-      json: { schemaVersion: journalSchemaVersion, trips: [{ id: 'a', title: 'Saved in the account', start: '2026-06-14', end: '2026-06-14', stops: [] }], rev: 'r1' }
+      json: { ...accountFields, trips: [{ id: 'a', title: 'Saved in the account', start: '2026-06-14', end: '2026-06-14', stops: [] }], rev: 'r1' }
     }));
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#title').filter({ hasText: 'Saved in the account' }).waitFor();
@@ -1976,7 +2010,7 @@ await test('a signed-in journal opens in a browser that blocks only tab storage'
       });
     });
     await hostJournal(page, route => route.fulfill({
-      json: { schemaVersion: journalSchemaVersion, trips: [{ id: 'a', title: 'Saved in the account', start: '2026-06-14', end: '2026-06-14', stops: [] }], rev: 'r1' }
+      json: { ...accountFields, trips: [{ id: 'a', title: 'Saved in the account', start: '2026-06-14', end: '2026-06-14', stops: [] }], rev: 'r1' }
     }));
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#title').filter({ hasText: 'Saved in the account' }).waitFor();
@@ -1994,7 +2028,7 @@ await test('the hosted journal draws the street map and makes route files from t
       errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const trip = { id: 'ta', title: 'Tel Aviv', start: '2026-06-14', end: '2026-06-14', stops: [{ id: 'a', date: '2026-06-14', name: 'Dinner', xy: [32.07, 34.78] }] };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     await page.route('https://tiles.openfreemap.org/styles/liberty', route => route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
       json: {
@@ -2037,7 +2071,7 @@ await test('the hosted journal opens without the street map library and draws th
       errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const trip = { id: 'ta', title: 'Tel Aviv', start: '2026-06-14', end: '2026-06-14', stops: [{ id: 'a', date: '2026-06-14', name: 'Dinner', xy: [32.07, 34.78] }] };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     await page.route('https://tiles.openfreemap.org/styles/liberty', route => route.fulfill({
       headers: { 'access-control-allow-origin': '*' },
       json: { version: 8, sources: {}, layers: [{ id: 'land', type: 'background', paint: { 'background-color': '#e8efe9' } }] }
@@ -2073,7 +2107,7 @@ await test('the traveler can apply multiple days of street routes in one account
     };
     const written: unknown[] = [];
     await hostJournal(page, async route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'v1' } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'v1' } });
       written.push(route.request().postDataJSON());
       return route.fulfill({ json: { rev: 'v2' } });
     });
@@ -2134,7 +2168,7 @@ await test('taxi dashes and the walking path are both visible on a shared street
         { a: date + '-out', b: date + '-back', type: index === 0 ? 'walk' : 'taxi', line: [market, home] }
       ])
     };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#title').filter({ hasText: trip.title }).waitFor();
     for (const date of dates) {
@@ -2173,7 +2207,7 @@ await test('an unlocated in-person purchase shows its address action in daily de
         { id: 'online', name: 'Online order', date, kind: 'remote', sources: ['card'] }
       ]
     };
-    await hostJournal(page, route => route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }));
+    await hostJournal(page, route => route.fulfill({ json: { ...accountFields, trips: [trip], rev: 'r1' } }));
     for (const [lang, name] of [['he', 'קנייה'], ['en', 'Purchase']]) {
       await page.goto(origin + '/journal.html?lang=' + lang);
       await showDayDetails(page);

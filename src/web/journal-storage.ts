@@ -1,5 +1,5 @@
 import { cleanTrip, isRecord, type Journal, type Trip } from '../domain/core.ts';
-import { journalSchemaVersion, requireJournalSchema } from '../domain/journal-schema.ts';
+import { JournalSchemaError, journalSchemaVersion, requireJournalSchema } from '../domain/journal-schema.ts';
 import { PortableStorageUnavailable, readPortable, recoverPortable, writePortable, type LoadedPortableDraft } from './portable-storage.ts';
 import { readGuest, retireGuest, writeGuest } from './guest-draft.ts';
 
@@ -21,8 +21,12 @@ export class SaveRejected extends Error {
   }
 }
 
+export interface AccountJournal extends Journal {
+  journalId: string;
+}
+
 export const journalStorage = {
-  async readAccount(): Promise<Journal | null> {
+  async readAccount(): Promise<AccountJournal | null> {
     const response = await fetch('/api/journal', { cache: 'no-store' });
     if (response.status === 401) return null;
     if (response.status === 426) {
@@ -32,10 +36,11 @@ export const journalStorage = {
     if (!response.ok) throw Error('לא ניתן לקרוא את היומן כעת.');
     const value: unknown = await response.json();
     requireJournalSchema(isRecord(value) ? value.schemaVersion : undefined);
-    return { rev: revision(value), trips: readTrips(value) };
+    if (!isRecord(value) || typeof value.journalId !== 'string' || !value.journalId) throw new JournalSchemaError();
+    return { journalId: value.journalId, rev: revision(value), trips: readTrips(value) };
   },
 
-  async writeAccount(journal: Journal): Promise<string> {
+  async writeAccount(journal: AccountJournal): Promise<string> {
     const response = await fetch('/api/journal', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

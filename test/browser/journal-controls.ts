@@ -1,5 +1,15 @@
 import type { Page } from 'playwright-core';
 
+// The test controls the signed-in identity. Keep the provider's return fragment for the next reload.
+export async function chooseSignIn(page: Page) {
+  await page.locator('#login').evaluate((link: HTMLAnchorElement) => {
+    link.addEventListener('click', event => event.preventDefault(), { once: true });
+    link.click();
+    const returnTo = new URL(link.href).searchParams.get('return_to')!;
+    history.replaceState(history.state, '', location.pathname + location.search + new URL(returnTo, location.href).hash);
+  });
+}
+
 /** Back up trip and Sign out sit in the menu at the end of the bar. */
 export async function openMenu(page: Page) {
   await page.locator('#menuButton').click();

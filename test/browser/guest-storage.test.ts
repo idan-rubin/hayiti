@@ -8,7 +8,7 @@ import { loadState } from '../../src/server/storage.ts';
 import { legacyGuestMarker, temporaryGuestKey } from '../../src/web/guest-storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, readLegacyGuestSources, replaceLegacyGuestAfterCommit, seedLegacyGuestOnce } from './guest-storage-helpers.ts';
-import { backUpTrip, chooseLanguage } from './journal-controls.ts';
+import { backUpTrip, chooseLanguage, chooseSignIn } from './journal-controls.ts';
 
 const origin = 'https://hayiti.test';
 const legacyKey = 'hayiti-unsigned-journal';
@@ -565,6 +565,47 @@ await test('the earlier tab draft can be opened after backing up the separate te
   }
 });
 
+await test('each destination journal asks separately before importing a pending guest draft', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const approval of ['sign-in', 'dialog']) {
+      const page = await browser.newPage();
+      const bucket = new MemoryBucket();
+      let owner: string | null = null;
+      const writes: Array<string | null> = [];
+      await hostGuest(page, async route => {
+        const request = route.request();
+        if (request.method() === 'POST') {
+          writes.push(owner);
+          return route.fulfill({ status: 503 });
+        }
+        const response = await journalAPI(new Request(request.url()), bucket, 'web', owner);
+        await route.fulfill({ status: response.status, json: await response.json() });
+      });
+      await page.goto(origin + '/journal.html?lang=en');
+      await createTemporaryTrip(page, 'Guest itinerary');
+      if (approval === 'sign-in') await chooseSignIn(page);
+      owner = 'first';
+      await page.reload();
+      if (approval === 'dialog') await page.locator('#confirmYes').click();
+      await page.locator('#status').filter({ hasText: 'confirm the save' }).waitFor();
+      assert.equal(new URL(page.url()).hash, '');
+
+      owner = 'second';
+      if (approval === 'sign-in') await page.reload();
+      else await page.evaluate(() => document.getElementById('reload')!.click());
+      await page.locator('#confirmText').filter({ hasText: 'Guest itinerary' }).waitFor();
+      await page.locator('#confirmNo').click();
+      await page.locator('#status').filter({ hasText: 'left out of your journal' }).waitFor();
+      assert.deepEqual(writes, ['first']);
+      assert.deepEqual(await guestTitles(page), ['Guest itinerary']);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 await test('an isolated temporary draft keeps sign-in retry fingerprints until a lost reply is reconciled', async () => {
   const browser = await chromium.launch();
   try {
@@ -585,11 +626,7 @@ await test('an isolated temporary draft keeps sign-in retry fingerprints until a
     await createTemporaryTrip(page, 'Temporary before sign-in');
     const draft = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).trips[0], temporaryGuestKey);
     await bucket.seedJournal('traveler', [{ ...draft, title: 'Already saved account trip' }]);
-    await page.evaluate(() => {
-      const login = document.getElementById('login')!;
-      login.addEventListener('click', event => event.preventDefault(), { once: true });
-      login.click();
-    });
+    await chooseSignIn(page);
     signedIn = true;
     await page.reload();
     await page.locator('#status').filter({ hasText: 'confirm the save' }).waitFor();

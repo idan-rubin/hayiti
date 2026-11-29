@@ -212,23 +212,28 @@ await test('web revisions stay bound to the account before and after its first s
   // An object store may give identical content the same ETag under different keys.
   t.mock.method(crypto, 'randomUUID', () => '00000000-0000-4000-8000-000000000001');
   const read = async (owner: string) => (await dispatch(new Request(base + '/api/journal'), owner)).json();
-  const save = (owner: string, rev: string) => post('/api/journal', { schemaVersion: journalSchemaVersion, trips: [trip], rev }, owner);
+  const save = (owner: string, journalId: string, rev: string) => post('/api/journal', { schemaVersion: journalSchemaVersion, trips: [trip], journalId, rev }, owner);
   const alice = await read('alice'), bob = await read('bob');
   assert.notEqual(alice.rev, bob.rev);
-  assert.equal((await save('bob', alice.rev)).status, 409);
-  assert.equal((await save('bob', '')).status, 409);
+  assert.ok(alice.journalId && bob.journalId);
+  assert.notEqual(alice.journalId, bob.journalId);
+  assert.equal((await save('bob', bob.journalId, alice.rev)).status, 409);
+  assert.equal((await save('bob', alice.journalId, bob.rev)).status, 409);
+  assert.equal((await save('bob', bob.journalId, '')).status, 409);
   assert.deepEqual(await read('bob'), bob);
   for (const [owner, initial] of [['alice', alice], ['bob', bob]] as const) {
-    const first = await save(owner, initial.rev);
+    const first = await save(owner, initial.journalId, initial.rev);
     assert.equal(first.status, 200);
     assert.equal((await first.json()).rev, (await read(owner)).rev);
   }
   const savedAlice = await read('alice'), savedBob = await read('bob');
+  assert.equal(savedAlice.journalId, alice.journalId);
+  assert.equal(savedBob.journalId, bob.journalId);
   assert.notEqual(savedAlice.rev, savedBob.rev);
-  assert.equal((await save('bob', savedAlice.rev)).status, 409);
+  assert.equal((await save('bob', savedBob.journalId, savedAlice.rev)).status, 409);
   const raw = await env.BUCKET.get('journal/bob');
   assert.ok(raw);
-  assert.equal((await save('bob', raw.etag)).status, 409);
+  assert.equal((await save('bob', savedBob.journalId, raw.etag)).status, 409);
   assert.deepEqual(await read('bob'), savedBob);
 });
 await test('competing edits conflict; request headers alone never establish an identity', async () => {
@@ -239,8 +244,10 @@ await test('competing edits conflict; request headers alone never establish an i
     post
   } = fixture();
   const rev = await env.BUCKET.seedJournal('alice', [trip]);
+  const { journalId } = await (await dispatch(new Request(base + '/api/journal'), 'alice')).json();
   const writes = await Promise.all([1, 2].map(i => post('/api/journal', {
     schemaVersion: journalSchemaVersion,
+    journalId,
     trips: [{
       ...trip,
       title: 'Revision ' + i

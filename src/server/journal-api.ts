@@ -2,7 +2,7 @@ import { journalErrors } from '../domain/journal-errors.ts';
 import { JournalSchemaError, journalSchemaVersion, requireJournalSchema } from '../domain/journal-schema.ts';
 import { cleanTrip, cleanStop, isRecord, member, mergeGooglePins, mergeStops, point, reportSources, restoreGooglePin, safeDate, validOutcome, type Trip } from '../domain/core.ts';
 import { dayStops, indexEdges, routeStops, walkingStats } from '../domain/daily-route.ts';
-import { loadState, storeState, type Bucket } from './storage.ts';
+import { journalId, loadState, storeState, type Bucket } from './storage.ts';
 import { correctStopLocation } from '../domain/stop-location.ts';
 import { setDayRoutes } from '../domain/route-update.ts';
 import { dailyGooglePinPreviewLimit, tools } from './tools.ts';
@@ -141,7 +141,7 @@ export async function journalAPI(req: Request, bucket: Bucket, mode: 'web' | 'mc
       if (!owner) return json({
         error: 'Authentication required'
       }, 401);
-      if (req.method === 'GET') return json({ ...await loadState(bucket, owner), schemaVersion: journalSchemaVersion });
+      if (req.method === 'GET') return json({ ...await loadState(bucket, owner), journalId: await journalId(owner), schemaVersion: journalSchemaVersion });
     }
     if (req.method !== 'POST') return json({
       error: 'Method not allowed'
@@ -166,6 +166,9 @@ export async function journalAPI(req: Request, bucket: Bucket, mode: 'web' | 'mc
     }, 400);
     if (mode === 'web' && owner) {
       requireJournalSchema(msg.schemaVersion);
+      // An older open tab could otherwise retry a form against a newly loaded account.
+      if (typeof msg.journalId !== 'string' || !msg.journalId) throw new JournalSchemaError();
+      if (msg.journalId !== await journalId(owner)) throw Error('CONFLICT');
       return json({ rev: await storeState(bucket, owner, msg.trips, msg.rev) });
     }
     id = msg.id ?? null;

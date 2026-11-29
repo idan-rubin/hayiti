@@ -953,10 +953,9 @@ let journalReady = false;
 // A draft kept in the browser can outlive the person who made it. It joins an account without a question only
 // when the traveler chose Sign in from the tab showing it. Anyone else is shown the trips and asked.
 const mergeAnswers = new Map<string, boolean>();
-async function approveGuestMerge(draft: Trip[]) {
-  if (guestMergeRequested(draft)) return true;
-  // The answer covers the trips that were shown. A draft another tab changes afterwards is asked about again.
-  const shown = JSON.stringify(draft);
+async function approveGuestMerge(draft: Trip[], journalId: string) {
+  if (guestMergeRequested(draft, journalId)) return true;
+  const shown = JSON.stringify([journalId, draft]);
   const answered = mergeAnswers.get(shown);
   if (answered !== undefined) return answered;
   const titles = draft.map(trip => '• ' + displayTripTitle(trip.title)).join('\n');
@@ -969,6 +968,16 @@ async function approveGuestMerge(draft: Trip[]) {
   mergeAnswers.set(shown, answer);
   return answer;
 }
+session.onJournalChange = () => {
+  for (const id of ['edit', 'config', 'sharing', 'confirmBox'] as const) $(id).close();
+  pick = false;
+  map.getContainer().classList.remove('pickmode');
+  $('preview').replaceChildren();
+  $('file').value = '';
+  $('pasted').value = '';
+  $('promptResult').textContent = '';
+  renderSelection();
+};
 // A quiet load is the automatic check when the traveler returns to the tab. It redraws only when the journal changed.
 async function load(afterConflict = false, quiet = false) {
   if (hostedView) return loadHostedRoute();
@@ -1078,17 +1087,22 @@ async function load(afterConflict = false, quiet = false) {
 
 // The trip and journal version an open form was filled from. A refresh can replace or reselect the trip
 // behind the form, and saving must never land on a different trip than the one shown.
-let formTrip = { id: '', revision: '' };
-function bindForm() {
-  formTrip = { id: session.trip?.id ?? '', revision: session.revision };
+function currentFormTrip() {
+  return { journalId: session.journalId, id: session.trip?.id, revision: session.revision };
+}
+let formTrip = currentFormTrip();
+function requireJournal(journalId: string | null) {
+  if (session.journalId !== journalId) throw Error(ui('Your account changed. Reopen the editor in the journal you want to update.',
+    'החשבון השתנה. פתחו מחדש את העורך ביומן שברצונכם לעדכן.'));
 }
 function requireFormTrip() {
+  requireJournal(formTrip.journalId);
   if (session.trip?.id !== formTrip.id) {
     throw Error(ui('This trip is no longer the one open in your journal, so nothing was saved. Close this form and check your trips.',
       'הטיול הזה כבר אינו הטיול הפתוח ביומן, ולכן דבר לא נשמר. אפשר לסגור את הטופס ולבדוק את הטיולים.'));
   }
   if (session.revision !== formTrip.revision) {
-    bindForm(); // The traveler is told once. Saving again applies the form to the version now shown.
+    formTrip = currentFormTrip(); // The traveler is told once. Saving again applies the form to the version now shown.
     throw Error(ui('Your journal changed while this form was open, so nothing was saved. Check the trip, then choose Save again.',
       'היומן השתנה בזמן שהטופס היה פתוח, ולכן דבר לא נשמר. כדאי לבדוק את הטיול ואז לבחור שוב ב״שמירה״.'));
   }
@@ -1100,6 +1114,7 @@ async function change(edit: () => void, fromFile = false) {
   for (const dialog of document.querySelectorAll<HTMLElement>('dialog[open]')) clearError(dialog);
   try {
     const recovering = session.mode === 'portable-recovery';
+    const journalId = session.journalId;
     const result = await session.change(edit);
     if (result === 'ignored') return false;
     if (result === 'loading') {
@@ -1115,8 +1130,9 @@ async function change(edit: () => void, fromFile = false) {
     renderSelection();
     if (result === 'conflict') {
       const loaded = await load(true);
+      requireJournal(journalId);
       // The traveler is about to be told the latest version loaded, so a retry applies to it.
-      if (session.trip?.id === formTrip.id) bindForm();
+      if (session.journalId === formTrip.journalId && session.trip?.id === formTrip.id) formTrip = currentFormTrip();
       fail(t(loaded === 'account' ? 'הטיול השתנה במכשיר אחר. הגרסה העדכנית נטענה. אפשר לחזור על העריכה.'
         : 'העריכה לא נשמרה. היומן השתנה. בדקו את הטיול הנוכחי לפני שתנסו שוב.'));
       return false;
@@ -1143,7 +1159,8 @@ for (const id of ['login', 'hostedSignIn'] as const) $(id).addEventListener('cli
       'גבו כל טיול זמני לפני הכניסה לחשבון. לאחר הכניסה, ייבאו את הגיבויים כדי לשמור אותם ביומן.'), 'warning');
     return;
   }
-  requestGuestMerge(true, session.mode === 'guest' ? session.trips : []);
+  const returnTo = '/journal.html' + requestGuestMerge(true, session.mode === 'guest' ? session.trips : []);
+  $(id).href = '/signin-with-chatgpt?return_to=' + encodeURIComponent(returnTo);
 });
 window.addEventListener('beforeunload', event => {
   if (!tabOnly() || !unbacked.size) return;
@@ -1219,7 +1236,7 @@ $('organize').onclick = async () => {
       return;
     }
     if (await ask(t('לשמור את הסדר המוצע?\n') + proposed.map(s => displayStopName(s.name)).join(language === 'he' ? ' ← ' : ' → '), ui('Save order', 'שמירת הסדר'))) await change(() => {
-      if (!trip) return;
+      if (session.trip !== trip) throw Error(ui('The trip changed. Review the suggested order again.', 'הטיול השתנה. יש לבדוק שוב את הסדר המוצע.'));
       proposed.forEach((s, i) => s.rank = i);
       delete trip.dayNotes[day];
     });
@@ -1259,7 +1276,7 @@ const tf = {
 function openSettings(fresh: boolean) {
   const { trip } = session;
   creating = fresh;
-  bindForm();
+  formTrip = currentFormTrip();
   $('deleteTrip').hidden = fresh || !trip;
   const t: Partial<Trip> = fresh ? {} : trip ?? {};
   tf.title.value = t.title || '';
@@ -1314,6 +1331,7 @@ $('tripForm').onsubmit = async e => {
     };
     const ok = await change(() => {
       if (creating) {
+        requireJournal(formTrip.journalId);
         const trip = cleanTrip({
           ...fields,
           stops: []
@@ -1419,7 +1437,7 @@ function openStop(s: Partial<Stop> = {}) {
   if (!trip) return;
   fileEpoch++;
   photoBusy = false;
-  bindForm();
+  formTrip = currentFormTrip();
   draftPhotos = [...(s.photos || [])];
   draftId = s.id || '';
   updatePhotos();
@@ -1559,6 +1577,7 @@ $('removeStop').onclick = async () => {
   if (ok) $('edit').close();
 };
 function endPick() {
+  if (!pick) return;
   pick = false;
   map.getContainer().classList.remove('pickmode');
   endHint();
@@ -1613,6 +1632,7 @@ async function searchPlaces(query: string, trip: Trip | null): Promise<Place[]> 
   }));
 }
 async function findOnMap(query: string, trip: Trip | null, target: HTMLElement, trigger: HTMLButtonElement, choose: (coordinates: string) => void) {
+  const binding = formTrip;
   const q = query.trim();
   if (!q) {
     target.textContent = ui('Enter an address or a place name first.', 'יש להזין תחילה כתובת או שם מקום.');
@@ -1622,6 +1642,7 @@ async function findOnMap(query: string, trip: Trip | null, target: HTMLElement, 
   trigger.disabled = true;
   try {
     const results = await searchPlaces(q, trip);
+    if (binding !== formTrip || binding.journalId !== session.journalId) return;
     target.replaceChildren(...results.map(place => button(place.name, () => {
       choose(place.coordinates);
       target.textContent = t('המיקום נבחר.');
@@ -1737,7 +1758,7 @@ function tab(name: string | undefined) {
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) b.onclick = () => tab(b.dataset.tab);
 $('copyPrompt').onclick = async () => {
-  const { trip } = session;
+  const { trip, journalId } = session;
   const selectedNames = new Set([...$('connected').querySelectorAll<HTMLInputElement>('input:checked')].map(input => input.value));
   const requested = reportSources.filter(source => selectedNames.has(sourceNames[source]));
   const checks = requested.map(source => sourceNames[source]).join(', ');
@@ -1757,7 +1778,7 @@ $('copyPrompt').onclick = async () => {
     await navigator.clipboard.writeText(prompt);
     $('promptResult').textContent = t('הבקשה הועתקה. אפשר להדביק אותה בשיחה עם החיבורים שלך.');
   } catch {
-    $('promptResult').textContent = prompt;
+    if (journalId === session.journalId) $('promptResult').textContent = prompt;
   }
 };
 $('discardDraft').onclick = async () => {
@@ -1803,6 +1824,7 @@ function backupRouteSummary(count: number) {
   return quantity(count, ' מקטעי מסלול מהגיבוי', 'route segment from backup', 'route segments from backup');
 }
 async function previewFile(f: File, order?: 'day-first' | 'month-first') {
+  const journalId = session.journalId;
   const target = $('preview');
   target.replaceChildren();
   try {
@@ -1817,6 +1839,7 @@ async function previewFile(f: File, order?: 'day-first' | 'month-first') {
     }
     if (f.size > 7500000 && !(portable && /\.json$/i.test(f.name))) throw Error(t('הקובץ גדול מדי'));
     const raw = await f.text();
+    if (journalId !== session.journalId) return;
     let result: ImportResult = {
         stops: [],
         omitted: 0
@@ -1857,6 +1880,7 @@ async function previewFile(f: File, order?: 'day-first' | 'month-first') {
       }
     } else if (/\.csv$/i.test(f.name)) {
       result = await importCsv(raw, order);
+      if (journalId !== session.journalId) return;
       if (result.needsDateOrder) {
         target.append(dom('p', ui('Which date order does this file use?', 'מהו סדר התאריכים בקובץ?')),
           button(ui('Month / day / year', 'חודש / יום / שנה'), () => previewFile(f, 'month-first')),
@@ -1870,6 +1894,7 @@ async function previewFile(f: File, order?: 'day-first' | 'month-first') {
       return;
     }
     if (backup && session.mode === 'guest') await checkGuestBackup();
+    if (journalId !== session.journalId) return;
     if (!backup && !session.trip) throw Error(t('יש ליצור טיול לפני ייבוא תחנות'));
     const active = session.trip;
     const valid = backup || !active ? [] : result.stops.filter(s => s.date >= active.start && s.date <= active.end);
@@ -1898,13 +1923,14 @@ async function previewFile(f: File, order?: 'day-first' | 'month-first') {
       details.append(dom('summary', ui('Restore a removed pin', 'שחזור סיכה שהוסרה')), label, actions);
       actions.append(select, button(ui('Restore selected pin', 'שחזור הסיכה שנבחרה'), async () => {
           const ok = await change(() => {
+            requireJournal(journalId);
             const trip = session.trip;
             if (!trip || trip.id !== active.id || trip.start !== active.start || trip.end !== active.end) {
               throw Error(t('הטיול השתנה. יש לבחור את קובץ הייבוא מחדש.'));
             }
             restoreGooglePin(trip, candidates.get(select.value));
           });
-          if (ok) await previewFile(f, order);
+          if (ok && journalId === session.journalId) await previewFile(f, order);
         }));
       target.append(details);
     }
@@ -1916,6 +1942,7 @@ async function previewFile(f: File, order?: 'day-first' | 'month-first') {
       let test: MergeResult | undefined, savedPins: GooglePinResult | undefined;
       let savedRoutes = 0;
       const ok = await change(() => {
+        requireJournal(journalId);
         if (backup) {
           const restored = prepareTripBackup(backupValue, session.trips);
           const index = session.trips.findIndex(trip => trip.id === restored.trip.id);

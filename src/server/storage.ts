@@ -37,11 +37,17 @@ export interface Bindings {
   HAYITI_SHARE_RELAY?: string;
 }
 const journalKey = (owner: string) => 'journal/' + encodeURIComponent(owner);
+async function journalDigest(parts: (string | null)[]) {
+  const input = new TextEncoder().encode(JSON.stringify(parts));
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+export function journalId(owner: string) {
+  return journalDigest([owner]);
+}
 // Even an unsaved journal needs a revision that belongs to the account that read it.
 async function journalRevision(owner: string, object: ObjectInfo | null) {
-  const input = new TextEncoder().encode(JSON.stringify([owner, object?.etag ?? null]));
-  const digest = await crypto.subtle.digest('SHA-256', input);
-  return 'v1.' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  return 'v1.' + await journalDigest([owner, object?.etag ?? null]);
 }
 async function readStoredTrips(object: StoredObject): Promise<unknown[]> {
   const stored: unknown = JSON.parse(await object.text());
