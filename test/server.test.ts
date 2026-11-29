@@ -9,6 +9,18 @@ import { journalSchemaVersion } from '../src/domain/journal-schema.ts';
 import { MemoryBucket } from './memory-bucket.ts';
 const base = 'https://maps.example',
   companion = 'https://journal.example';
+
+await test('journal entry links retain the requested language and use the existing session', async () => {
+  const { dispatch } = fixture();
+  for (const user of [null, 'alice']) {
+    for (const path of ['/', '/journal', '/journal/']) {
+      const response = await dispatch(new Request(base + path + '?lang=he'), user);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get('location'), base + '/journal.html?lang=he');
+    }
+  }
+});
+
 function fixture() {
   const env = {
     BUCKET: new MemoryBucket(),

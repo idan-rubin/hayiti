@@ -7,7 +7,7 @@ import { JournalSchemaError } from '../domain/journal-schema.ts';
 
 type Mode = 'initial' | 'snapshot' | 'portable-recovery' | 'portable' | 'memory' | 'guest' | 'account';
 type LoadResult =
-  | { kind: 'portable-missing' | 'portable' | 'guest' | 'signed-out' | 'account' | 'unchanged' | 'merge-conflict' | 'merge-not-sent' | 'unconfirmed' | 'draft-left-out' }
+  | { kind: 'portable-missing' | 'portable' | 'guest' | 'signed-out' | 'account' | 'unchanged' | 'merge-conflict' | 'merge-not-sent' | 'unconfirmed' | 'draft-left-out' | 'account-unreadable-draft' }
   | { kind: 'merged'; trips: number; copies: number }
   | { kind: 'refused' | 'unreadable-draft' | 'draft-unavailable' | 'guest-unavailable'; reason: string };
 type EditResult = 'saved' | 'saved-after-refresh' | 'ignored' | 'loading' | 'superseded' | 'conflict' | 'storage-error';
@@ -151,8 +151,8 @@ export class JournalSession {
     }
     catch (error) {
       if (superseded()) return { kind: 'unchanged' };
-      if (error instanceof UnreadableDraft) throw error;
       this.replace('account', account.trips, account.rev);
+      if (error instanceof UnreadableDraft) return { kind: 'account-unreadable-draft' };
       return { kind: 'draft-unavailable', reason: error instanceof Error ? error.message : String(error) };
     }
     const approved = !guest.length || await approveMerge(guest);
