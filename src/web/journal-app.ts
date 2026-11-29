@@ -998,8 +998,8 @@ async function load(afterConflict = false, quiet = false) {
   for (const control of document.querySelectorAll<HTMLButtonElement>('[data-requires-journal]')) control.disabled = unreadable || unavailable;
   if (unreadable) tab('connected');
   $('range').hidden = unreadable || unavailable;
-  $('discardDraft').hidden = !unreadable;
-  $('login').hidden = result.kind !== 'guest' && result.kind !== 'signed-out' && !unavailable;
+  $('discardDraft').hidden = !unreadable && result.kind !== 'account-unreadable-draft';
+  $('login').hidden = portable || !['guest', 'signed-out', 'guest-unavailable', 'unreadable-draft'].includes(result.kind);
   $('logout').hidden = session.mode !== 'account';
   renderSelection();
   switch (result.kind) {
@@ -1011,9 +1011,13 @@ async function load(afterConflict = false, quiet = false) {
       msg(() => ui('Your account journal is open, but the draft in this browser could not be read. It has not been merged. ',
         'היומן בחשבון פתוח, אך לא ניתן לקרוא את הטיוטה בדפדפן הזה. היא לא מוזגה. ') + result.reason, 'warning');
       break;
+    case 'account-unreadable-draft':
+      msg(() => ui('Your saved trips are available. The unreadable draft is still on this device.',
+        'הטיולים השמורים שלך זמינים. הטיוטה שלא ניתן לקרוא עדיין שמורה במכשיר הזה.'), 'warning');
+      break;
     case 'unreadable-draft':
-      msg(() => t(result.reason) + ui(' Choose Discard unreadable draft to continue.',
-        ' כדי להמשיך, בחרו ב״מחיקת טיוטה שלא ניתן לקרוא״.'));
+      msg(() => t(result.reason) + ui(' Sign in to open your saved journal, or discard the draft to start again on this device.',
+        ' אפשר להיכנס לחשבון כדי לפתוח את היומן השמור, או למחוק את הטיוטה כדי להתחיל מחדש במכשיר הזה.'));
       break;
     case 'portable-missing':
       msg(() => session.trips.length

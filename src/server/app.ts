@@ -7,7 +7,10 @@ export async function handleRequest(request: Request, env: Bindings, identity: s
   const url = new URL(request.url);
   switch (url.pathname) {
     case '/':
-      return Response.redirect(new URL('/journal.html', url).href, 302);
+    case '/journal':
+    case '/journal/':
+      url.pathname = '/journal.html';
+      return Response.redirect(url.href, 302);
     case '/Masluli.html':
       return Response.redirect(new URL('/Hayiti.html', url).href, 301);
     case '/Masluli.zip':

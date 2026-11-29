@@ -776,14 +776,17 @@ await test('a guest can edit after a lost sign-in reply and refresh the same acc
   }
 });
 
-await test('an unreadable guest draft is retained until the traveler confirms discarding it', async () => {
+await test('an unreadable device draft is retained while a returning traveler can still use their saved trip', async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    const trip = { id: 'saved', title: 'Saved trip', start: '2026-06-14', end: '2026-06-14', stops: [] };
+    let signedIn = false;
     let posts = 0;
     await hostJournal(page, route => {
+      if (!signedIn) return route.fulfill({ status: 401 });
       if (route.request().method() === 'POST') posts++;
-      return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [], rev: 'r1' } });
+      return route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } });
     });
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#newTrip:not([disabled])').waitFor();
@@ -793,7 +796,7 @@ await test('an unreadable guest draft is retained until the traveler confirms di
     const newTrip = page.getByRole('button', { name: 'New trip', exact: true });
     await discard.waitFor();
     assert.equal(await page.locator('#status').innerText(),
-      'The guest draft in this browser could not be read. Choose Discard unreadable draft to continue.');
+      'The guest draft in this browser could not be read. Sign in to open your saved journal, or discard the draft to start again on this device.');
     assert.equal(await newTrip.isDisabled(), true);
     assert.equal(await page.locator('#import').isDisabled(), true);
     assert.equal(await page.locator('[data-tab="files"]').isDisabled(), true);
@@ -802,10 +805,22 @@ await test('an unreadable guest draft is retained until the traveler confirms di
     await page.locator('#confirmNo').click();
     assert.deepEqual((await readGuestRecord(page))?.trips, [null]);
     assert.equal(await newTrip.isDisabled(), true);
+
+    assert.equal(await page.locator('#login').isVisible(), true);
+    await chooseSignIn(page);
+    signedIn = true;
+    await page.reload();
+    await page.locator('#title').filter({ hasText: trip.title }).waitFor();
+    assert.match(await page.locator('#status').innerText(), /unreadable draft is still on this device/);
+    assert.equal(await page.locator('#login').isHidden(), true);
+    assert.equal(await newTrip.isEnabled(), true);
+    assert.equal(await page.locator('#import').isEnabled(), true);
+    assert.deepEqual((await readGuestRecord(page))?.trips, [null]);
     await discard.click();
     await page.locator('#confirmYes').click();
     await page.locator('#status').filter({ hasText: 'up to date' }).waitFor();
     assert.equal(await discard.isVisible(), false);
+    assert.match(await page.locator('#title').innerText(), /Saved trip/);
     assert.equal(await newTrip.isEnabled(), true);
     assert.equal(await page.locator('#import').isEnabled(), true);
     assert.deepEqual(await guestTitles(page), []);
