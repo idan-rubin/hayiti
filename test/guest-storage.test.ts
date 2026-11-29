@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanTrip } from '../src/domain/core.ts';
 import { readGuest, readGuestRecord, updateGuest } from '../src/web/guest-storage.ts';
-import { bindGuestMergeRequest, guestMergeRequested, prepareGuestMerge, requestGuestMerge, writeGuest } from '../src/web/guest-draft.ts';
+import { bindGuestMergeRequest, guestMergeRequested, prepareGuestMerge, requestGuestMerge, takeGuestMergeRequest, writeGuest } from '../src/web/guest-draft.ts';
 import { JournalSession } from '../src/web/journal-session.ts';
 import { journalStorage } from '../src/web/journal-storage.ts';
 
@@ -98,10 +98,11 @@ await test('an explicit sign-in request follows edits in the same journal and ig
   const initial = cleanTrip({ id: 'day-trip', title: 'Initial itinerary', start: '2026-06-14', end: '2026-06-14', stops: [] });
   const draft = await writeGuest([initial], (await readGuest()).version);
   sessionStorage.setItem('hayiti-guest-merge-requested', JSON.stringify(draft.trips));
-  bindGuestMergeRequest('first-journal');
+  const bindReturn = (journalId: string) => bindGuestMergeRequest(takeGuestMergeRequest(), journalId);
+  bindReturn('first-journal');
   assert.equal(guestMergeRequested(draft.trips, 'first-journal'), false);
   const returned = requestGuestMerge(true, draft.trips);
-  bindGuestMergeRequest('unrelated-journal');
+  bindReturn('unrelated-journal');
   assert.equal(guestMergeRequested(draft.trips, 'unrelated-journal'), false);
   page.hash = returned;
   const session = new JournalSession({ ...journalStorage,
@@ -109,7 +110,7 @@ await test('an explicit sign-in request follows edits in the same journal and ig
     readGuest: async () => { throw Error('Device storage is unavailable'); }
   });
   assert.equal((await session.load(false, title => title, async () => true)).kind, 'draft-unavailable');
-  bindGuestMergeRequest('second-journal');
+  bindReturn('second-journal');
   assert.equal(guestMergeRequested(draft.trips, 'second-journal'), false);
   assert.equal(guestMergeRequested(draft.trips, 'first-journal'), true);
   const edited = [{ ...initial, title: 'Updated itinerary' }];
@@ -118,7 +119,7 @@ await test('an explicit sign-in request follows edits in the same journal and ig
   assert.equal(guestMergeRequested(edited, 'first-journal'), true);
   page.hash = requestGuestMerge(true, edited);
   t.mock.method(sessionStorage, 'getItem', () => { throw new Error('Storage unavailable'); }, { times: 1 });
-  bindGuestMergeRequest('first-journal');
-  bindGuestMergeRequest('second-journal');
+  bindReturn('first-journal');
+  bindReturn('second-journal');
   assert.equal(guestMergeRequested(edited, 'second-journal'), false);
 });

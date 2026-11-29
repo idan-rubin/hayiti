@@ -301,8 +301,14 @@ for (const site of [base, companion]) await test('redacted route, isolation, ret
   trip.homeXY = trip.stops[0].xy;
   trip.stops[1].notes = 'sensitive note';
   await env.BUCKET.seedJournal('alice', [trip]);
-  async function manage(action: unknown, user = 'alice') {
-    const result = await post('/api/route-links', action, user, site);
+  async function readJournalId(user: string): Promise<string> {
+    const response = await dispatch(new Request(site + '/api/journal'), user);
+    return (await response.json()).journalId;
+  }
+  const alice = await readJournalId('alice');
+  const bob = await readJournalId('bob');
+  async function manage(action: Record<string, unknown>, user = 'alice', journalId = alice) {
+    const result = await post('/api/route-links', { ...action, journalId }, user, site);
     if (site === base || !result.ok) return result;
     const {
       relay
@@ -317,11 +323,16 @@ for (const site of [base, companion]) await test('redacted route, isolation, ret
       id,
       tripId: trip.id
     };
+  assert.equal((await post('/api/route-links', create, 'alice', site)).status, 426);
+  for (const action of [create, { type: 'list' }, { type: 'revoke', id }]) {
+    assert.equal((await manage(action, 'bob')).status, 409);
+  }
   const made = await manage(create);
   assert.equal(made.status, 200);
   const {
     url
   } = await made.json();
+  assert.deepEqual((await (await manage({ type: 'list' })).json()).links.map((link: { url: string }) => link.url), [url]);
   assert.equal((await (await manage(create)).json()).url, url);
   const read = () => dispatch(new Request(base + '/api/route-links', {
     headers: {
@@ -339,7 +350,7 @@ for (const site of [base, companion]) await test('redacted route, isolation, ret
   assert.equal((await manage({
     type: 'revoke',
     id
-  }, 'bob')).status, 404);
+  }, 'bob', bob)).status, 404);
   assert.equal((await manage({
     type: 'revoke',
     id

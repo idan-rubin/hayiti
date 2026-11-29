@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { chromium, type Page, type Route } from 'playwright-core';
 import { journalAPI } from '../../src/server/journal-api.ts';
+import { handleRequest } from '../../src/server/app.ts';
 import { cleanTrip } from '../../src/domain/core.ts';
 import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
 import { loadState } from '../../src/server/storage.ts';
@@ -165,6 +166,51 @@ await test('a shared route stays on screen through a temporary failure and clear
     assert.equal(await page.getByRole('link', { name: 'Start your own trip journal' }).isVisible(), true);
     await chooseLanguage(page, 'he');
     await page.getByRole('heading', { name: 'המסלול המשותף אינו זמין' }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('a traveler can create, list and revoke a viewing link from the open journal', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const bucket = new MemoryBucket();
+    const day = '2026-06-14';
+    await bucket.seedJournal('traveler', [cleanTrip({
+      id: 'weekend', title: 'Weekend trip', start: day, end: day,
+      stops: [{ id: 'park', name: 'City park', date: day, xy: [51.92, 4.48] }]
+    })]);
+    const env = { BUCKET: bucket, PUBLISHER_ORIGIN: origin, HAYITI_SHARE_RELAY: 'test-share-key' };
+    await hostJournal(page, async route => {
+      const request = route.request();
+      const response = await handleRequest(new Request(request.url(), {
+        method: request.method(), headers: await request.allHeaders(), body: request.postData()
+      }), env, 'traveler', async () => new Response(null, { status: 404 }));
+      await route.fulfill({ status: response.status, contentType: 'application/json', body: await response.text() });
+    });
+    await page.goto(origin + '/journal.html?lang=en');
+    await page.locator('#title').filter({ hasText: 'Weekend trip' }).waitFor();
+    // A clipboard permission prompt can outlive the dialog that requested the copy.
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => new Promise<void>((_, reject) => {
+        window.addEventListener('deny-clipboard', () => reject(new Error('Clipboard unavailable')), { once: true });
+      }) }
+    }));
+    await page.locator('#share').click();
+    await page.locator('#newHostedLink').click();
+    await page.locator('#createdLink').waitFor();
+    assert.match(await page.locator('#hostedURL').inputValue(), /#route=/);
+    await page.locator('#sharing [data-close]').click();
+    await page.locator('#share').click();
+    const row = page.locator('#hostedList li').filter({ hasText: 'Weekend trip' });
+    await row.waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event('deny-clipboard')));
+    assert.equal(await page.locator('#createdLink').isVisible(), false);
+    assert.equal(await page.locator('#hostedURL').inputValue(), '');
+    await row.getByRole('button', { name: 'Revoke access' }).click();
+    await page.locator('#confirmYes').click();
+    await row.waitFor({ state: 'detached' });
   } finally {
     await browser.close();
   }
@@ -732,6 +778,49 @@ await test('a conflicting edit reads past a stale refresh before reporting the l
     await page.locator('#config').waitFor({ state: 'hidden' });
     assert.deepEqual(writes, ['r1', 'r2']);
   } finally {
+    await browser.close();
+  }
+});
+
+await test('a late save acknowledgement leaves the newly opened journal editor alone', async () => {
+  const browser = await chromium.launch();
+  let finishRead = () => {}, finishWrite = () => {};
+  const read = new Promise<void>(resolve => { finishRead = resolve; });
+  const write = new Promise<void>(resolve => { finishWrite = resolve; });
+  try {
+    const page = await browser.newPage();
+    let reads = 0;
+    await hostJournal(page, async route => {
+      if (route.request().method() === 'POST') {
+        await write;
+        return route.fulfill({ json: { rev: 'saved' } });
+      }
+      const name = ++reads === 1 ? 'First' : 'Second';
+      if (name === 'Second') await read;
+      return route.fulfill({ json: { ...accountFields, journalId: name, rev: name,
+        trips: [{ id: 'trip', title: name, start: '2026-06-14', end: '2026-06-14', stops: [] }] } });
+    });
+    await page.goto(origin + '/journal.html?lang=en');
+    await page.locator('#title').filter({ hasText: 'First' }).waitFor();
+    await refreshJournal(page);
+    await page.locator('#settings').click();
+    await page.locator('#tripForm [name=title]').fill('Saved in first journal');
+    const posted = page.waitForRequest(request => request.method() === 'POST');
+    await page.locator('#tripForm .primary').click();
+    await posted;
+    finishRead();
+    await page.locator('#title').filter({ hasText: 'Second' }).waitFor();
+    await page.locator('#newTrip').click();
+    await page.locator('#tripForm [name=title]').fill('Unfinished second trip');
+    const acknowledged = page.waitForResponse(response => response.request().method() === 'POST');
+    finishWrite();
+    await (await acknowledged).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    assert.equal(await page.locator('#config').isVisible(), true);
+    assert.equal(await page.locator('#tripForm [name=title]').inputValue(), 'Unfinished second trip');
+  } finally {
+    finishRead();
+    finishWrite();
     await browser.close();
   }
 });

@@ -4,10 +4,10 @@ import { displayTripTitle, t } from './journal-messages.ts';
 import { portableDocument, shareableTrip, withParts } from '../domain/share-format.ts';
 import { zipSync, strToU8 } from 'fflate';
 import { enableHostedLinks } from './hosted-links.ts';
-export function enableSharing(getTrip: () => Trip | null, portable: boolean, getDay: () => string, isSigned: () => boolean) {
+export function enableSharing(getTrip: () => Trip | null, portable: boolean, getDay: () => string, getJournalId: () => string | null) {
   const dialog = el('sharing'),
     status = el('shareStatus');
-  const openHosted = portable ? null : enableHostedLinks(getTrip, getDay, isSigned);
+  const openHosted = portable ? null : enableHostedLinks(getTrip, getDay, getJournalId);
   let sourceRequest: Promise<string> | undefined, source: string, appFile: File | undefined;
   const urls = new Map<string, string>();
   // The portable file carries its own source with the large parts left out. Their text is in the document.

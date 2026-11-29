@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, type Page, type Route } from 'playwright-core';
 import { build } from 'esbuild';
+import { cleanTrip } from '../../src/domain/core.ts';
 import { journalAPI } from '../../src/server/journal-api.ts';
 import { loadState } from '../../src/server/storage.ts';
 import { legacyGuestMarker, temporaryGuestKey } from '../../src/web/guest-storage.ts';
 import { MemoryBucket } from '../memory-bucket.ts';
 import { guestTitles, patchGuestRecord, readGuestRecord, readLegacyGuestSources, replaceLegacyGuestAfterCommit, seedLegacyGuestOnce } from './guest-storage-helpers.ts';
-import { backUpTrip, chooseLanguage, chooseSignIn } from './journal-controls.ts';
+import { backUpTrip, chooseLanguage, chooseSignIn, openMenu } from './journal-controls.ts';
 
 const origin = 'https://hayiti.test';
 const legacyKey = 'hayiti-unsigned-journal';
@@ -561,6 +562,84 @@ await test('the earlier tab draft can be opened after backing up the separate te
     assert.deepEqual(await guestTitles(page), ['Earlier tab draft']);
     assert.equal(await page.evaluate(key => sessionStorage.getItem(key), legacyKey), null);
   } finally {
+    await browser.close();
+  }
+});
+
+await test('retrying a failed account read after sign-in asks before adding the guest trip', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const bucket = new MemoryBucket();
+    let owner: string | null = null, writes = 0;
+    await hostGuest(page, async route => {
+      const request = route.request();
+      if (request.method() === 'POST') writes++;
+      if (owner === 'first') return route.fulfill({ status: 503 });
+      const response = await journalAPI(new Request(request.url(), {
+        method: request.method(), headers: await request.allHeaders(), body: request.postData()
+      }), bucket, 'web', owner);
+      await route.fulfill({ status: response.status, json: await response.json() });
+    });
+    await page.goto(origin + '/journal.html?lang=en');
+    await createTemporaryTrip(page, 'Guest itinerary');
+    await chooseSignIn(page);
+    owner = 'first';
+    await page.reload();
+    await page.locator('#retryLoad').waitFor();
+    assert.equal(new URL(page.url()).hash, '');
+    owner = 'second';
+    await page.locator('#retryLoad').click();
+    await page.locator('#confirmText').filter({ hasText: 'Guest itinerary' }).waitFor();
+    await page.locator('#confirmNo').click();
+    await page.locator('#status').filter({ hasText: 'left out of your journal' }).waitFor();
+    assert.equal(writes, 0);
+    assert.deepEqual(await guestTitles(page), ['Guest itinerary']);
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('switching accounts shows the destination and cancels an earlier confirmation before asking about a guest trip', async () => {
+  const browser = await chromium.launch();
+  let release = () => {};
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const page = await browser.newPage();
+    const bucket = new MemoryBucket();
+    await bucket.seedJournal('first', [cleanTrip(trip('weekend', 'First journal trip'))]);
+    await bucket.seedJournal('second', [cleanTrip(trip('weekend', 'Second journal trip'))]);
+    let owner = 'first';
+    await seedLegacyGuestOnce(page, { local: JSON.stringify({ trips: [trip('guest', 'Guest itinerary')] }) });
+    await hostGuest(page, async route => {
+      const request = route.request();
+      if (owner === 'second') await hold;
+      const response = await journalAPI(new Request(request.url(), {
+        method: request.method(), headers: await request.allHeaders(), body: request.postData()
+      }), bucket, 'web', owner);
+      await route.fulfill({ status: response.status, json: await response.json() });
+    });
+    await page.goto(origin + '/journal.html?lang=en');
+    await page.locator('#confirmNo').click();
+    await page.locator('#title').filter({ hasText: 'First journal trip' }).waitFor();
+
+    owner = 'second';
+    const refreshing = page.waitForRequest(origin + '/api/journal');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await refreshing;
+    await openMenu(page);
+    await page.locator('#logout').click();
+    await page.locator('#confirmText').filter({ hasText: 'Sign out of hayiti?' }).waitFor();
+    release();
+    await page.locator('#confirmText').filter({ hasText: 'Guest itinerary' }).waitFor();
+    assert.equal(await page.locator('#title').textContent(), 'Second journal trip');
+    assert.deepEqual(await page.locator('#trips option').allTextContents(), ['Second journal trip']);
+    await page.locator('#confirmYes').click();
+    await page.locator('#status').filter({ hasText: 'is now in your journal' }).waitFor();
+    assert.deepEqual((await loadState(bucket, 'first')).trips.map(t => t.title), ['First journal trip']);
+    assert.deepEqual((await loadState(bucket, 'second')).trips.map(t => t.title), ['Second journal trip', 'Guest itinerary']);
+  } finally {
+    release();
     await browser.close();
   }
 });

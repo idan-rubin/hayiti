@@ -18,8 +18,8 @@ async function send(url: string, body: unknown, options: RequestInit = {}) {
   if (!res.ok) throw Error(value.error || errorCopy);
   return value;
 }
-async function manage(action: unknown) {
-  const result = await send('/api/route-links', action);
+async function manage(journalId: string, action: Record<string, unknown>) {
+  const result = await send('/api/route-links', { ...action, journalId });
   if (!result.relay) return result;
   return send(result.publisher + '/api/route-links?relay', result.relay, {
     credentials: 'omit',
@@ -33,7 +33,7 @@ const button = (label: string, click: () => void) => {
   b.onclick = click;
   return b;
 };
-export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => string, isSigned: () => boolean) {
+export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => string, getJournalId: () => string | null) {
   const block = el('hostedLinks'),
     state = el('hostedStatus'),
     list = el('hostedList');
@@ -43,18 +43,26 @@ export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => stri
   let sequence = 0,
     pendingId = '',
     latest = '';
+  let journalId: string | null = null;
+  let trip: Trip | null = null;
   function reset() {
     latest = '';
     pendingId = '';
+    el('hostedURL').value = '';
     el('createdLink').hidden = true;
     date.hidden = scope.value !== 'day';
   }
   for (const field of [scope, date, el('includeHostedOrigin'), el('linkLabel')]) field.oninput = reset;
-  async function copy(url: string) {
+  function isCurrent(epoch: number) {
+    return epoch === sequence && el('sharing').open && journalId === getJournalId();
+  }
+  async function copy(url: string, epoch: number) {
+    if (!url || !isCurrent(epoch)) return;
     try {
       await navigator.clipboard.writeText(url);
-      state.textContent = t('הקישור הועתק.');
+      if (isCurrent(epoch)) state.textContent = t('הקישור הועתק.');
     } catch {
+      if (!isCurrent(epoch)) return;
       const field = el('hostedURL');
       el('createdLink').hidden = false;
       field.value = url;
@@ -63,13 +71,13 @@ export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => stri
       state.textContent = t('אפשר להעתיק את הקישור המסומן.');
     }
   }
-  async function refresh(epoch: number) {
+  async function refresh(epoch: number, owner: string) {
     const {
       links
-    } = await manage({
+    } = await manage(owner, {
       type: 'list'
     });
-    if (epoch !== sequence || !el('sharing').open) return;
+    if (!isCurrent(epoch)) return;
     list.replaceChildren();
     for (const link of links) {
       const row = document.createElement('li'),
@@ -84,22 +92,25 @@ export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => stri
       })].filter(Boolean).join(' · ');
       const revoke = button(t('ביטול גישה'), async () => {
         if (!await ask(t('לבטל את הגישה? כל מי שקיבל את הקישור הזה יאבד גישה למסלול.'), t('ביטול גישה'))) return;
+        if (!isCurrent(epoch)) return;
         revoke.disabled = true;
         try {
-          await manage({
+          await manage(owner, {
             type: 'revoke',
             id: link.id
           });
+          if (!isCurrent(epoch)) return;
           row.remove();
           if (el('hostedURL').value === link.url) reset();
           if (!list.children.length) el('linksHeading').hidden = true;
           state.textContent = t('הגישה בוטלה. הקישור אינו פעיל עוד.');
         } catch (e) {
+          if (!isCurrent(epoch)) return;
           state.textContent = t(errorMessage(e) || errorCopy);
           revoke.disabled = false;
         }
       });
-      row.append(text, button(t('העתקת קישור'), () => copy(link.url)), revoke);
+      row.append(text, button(t('העתקת קישור'), () => copy(link.url, epoch)), revoke);
       list.append(row);
     }
     el('linksHeading').hidden = !links.length;
@@ -107,23 +118,23 @@ export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => stri
   el('sharing').addEventListener('close', () => {
     sequence++;
   });
-  el('copyHosted').onclick = () => copy(el('hostedURL').value);
+  el('copyHosted').onclick = () => copy(el('hostedURL').value, sequence);
   el('sendHosted').onclick = async () => {
+    const url = el('hostedURL').value, epoch = sequence;
+    if (!url || !isCurrent(epoch)) return;
     try {
-      await navigator.share({
-        url: el('hostedURL').value
-      });
+      await navigator.share({ url });
     } catch (e) {
-      if (!(e instanceof Error) || e.name !== 'AbortError') await copy(el('hostedURL').value);
+      if (!(e instanceof Error) || e.name !== 'AbortError') await copy(url, epoch);
     }
   };
   newButton.onclick = async () => {
+    const owner = journalId;
+    if (!owner || !trip) return;
     if (latest) {
-      await copy(latest);
+      await copy(latest, sequence);
       return;
     }
-    const trip = getTrip();
-    if (!trip) return;
     const epoch = sequence;
     pendingId ||= crypto.randomUUID();
     const action = {
@@ -141,34 +152,35 @@ export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => stri
     try {
       const {
         url
-      } = await manage(action);
-      if (epoch !== sequence) return;
+      } = await manage(owner, action);
+      if (!isCurrent(epoch)) return;
       latest = url;
       el('hostedURL').value = url;
       el('createdLink').hidden = false;
       state.textContent = t('הקישור מוכן לשיתוף.');
-      await copy(url);
-      await refresh(epoch);
+      await copy(url, epoch);
+      if (isCurrent(epoch)) await refresh(epoch, owner);
     } catch (e) {
-      if (epoch === sequence) state.textContent = t(errorMessage(e) || errorCopy);
+      if (isCurrent(epoch)) state.textContent = t(errorMessage(e) || errorCopy);
     } finally {
-      if (epoch === sequence) {
+      if (isCurrent(epoch)) {
         newButton.disabled = false;
         el('linkOptions').disabled = false;
       }
     }
   };
   return () => {
-    const trip = getTrip(),
-      epoch = ++sequence;
+    trip = getTrip();
+    journalId = getJournalId();
+    const epoch = ++sequence;
     block.hidden = false;
     reset();
     list.replaceChildren();
     state.textContent = '';
     el('linksHeading').hidden = true;
-    el('hostedSignIn').hidden = isSigned();
-    el('linkOptions').hidden = !isSigned() || !trip;
-    newButton.hidden = !isSigned() || !trip;
+    el('hostedSignIn').hidden = !!journalId;
+    el('linkOptions').hidden = !journalId || !trip;
+    newButton.hidden = !journalId || !trip;
     newButton.disabled = false;
     el('linkOptions').disabled = false;
     el('sendHosted').hidden = !navigator.share;
@@ -181,8 +193,8 @@ export function enableHostedLinks(getTrip: () => Trip | null, getDay: () => stri
       date.min = trip.start;
       date.max = trip.end;
     }
-    if (isSigned()) refresh(epoch).catch(e => {
-      if (epoch === sequence) state.textContent = t(errorMessage(e) || errorCopy);
+    if (journalId) refresh(epoch, journalId).catch(e => {
+      if (isCurrent(epoch)) state.textContent = t(errorMessage(e) || errorCopy);
     });
   };
 }

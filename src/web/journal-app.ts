@@ -18,7 +18,7 @@ import { prepareApproximateLocation, updateRoutesForStopEdit } from '../domain/s
 import { prepareRouteImport } from '../domain/route-update.ts';
 import { JournalSession, localToday } from './journal-session.ts';
 import { preparePhoto } from './photos.ts';
-import { ask, clearError, showError } from './confirm.ts';
+import { ask, clearError, closeConfirmation, showError } from './confirm.ts';
 import { projectMapPoints, wrapLongitude } from './map-longitudes.ts';
 import { drawGooglePins, assignGooglePinDay, type PinActions } from './google-pins.ts';
 import { addStreetMap, isBasemap, type StreetMapProblem } from './street-map.ts';
@@ -969,7 +969,8 @@ async function approveGuestMerge(draft: Trip[], journalId: string) {
   return answer;
 }
 session.onJournalChange = () => {
-  for (const id of ['edit', 'config', 'sharing', 'confirmBox'] as const) $(id).close();
+  closeConfirmation();
+  for (const id of ['edit', 'config', 'sharing'] as const) $(id).close();
   pick = false;
   map.getContainer().classList.remove('pickmode');
   $('preview').replaceChildren();
@@ -1125,7 +1126,8 @@ async function change(edit: () => void, fromFile = false) {
       fail(t('העריכה לא נשמרה. היומן השתנה. בדקו את הטיול הנוכחי לפני שתנסו שוב.'));
       return false;
     }
-    if (result === 'saved-after-refresh') return true;
+    // A late acknowledgement can close the editor only in the journal that was saved.
+    if (result === 'saved-after-refresh') return journalId === session.journalId;
     if (recovering && result === 'saved') $('retryLoad').hidden = true;
     renderSelection();
     if (result === 'conflict') {
@@ -1718,7 +1720,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', () => clearError(dialog));
   dialog.addEventListener('input', () => clearError(dialog));
 }
-enableSharing(() => session.trip, portable, () => session.day, () => session.mode === 'account');
+enableSharing(() => session.trip, portable, () => session.day, () => session.journalId);
 $('logout').onclick = async () => {
   // The question closes the menu that holds Sign out. Moving to the button that opens the menu first
   // gives the question a place to return the keyboard to when it is answered.

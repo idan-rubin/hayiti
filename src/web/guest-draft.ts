@@ -27,15 +27,25 @@ function readMergeRequest() {
   return undefined;
 }
 
-export function bindGuestMergeRequest(journalId: string) {
+export function takeGuestMergeRequest(): unknown[] | undefined {
   try {
-    // Only the sign-in return may bind its request. Consume it before touching device storage.
     if (!location.hash.startsWith(mergeFragment)) return;
     const token = location.hash.slice(mergeFragment.length);
-    history.replaceState(history.state, '', location.pathname + location.search);
-    const request = readMergeRequest();
-    if (!token || request?.journalId !== null || request.token !== token) return;
-    sessionStorage.setItem(requestKey, JSON.stringify({ ...request, journalId }));
+    try {
+      const request = readMergeRequest();
+      if (!token || request?.journalId !== null || request.token !== token) return;
+      sessionStorage.removeItem(requestKey);
+      return request.trips;
+    } finally {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+  } catch { return undefined; }
+}
+
+export function bindGuestMergeRequest(trips: unknown[] | undefined, journalId: string) {
+  if (!trips) return;
+  try {
+    if (sessionStorage.getItem(requestKey) === null) sessionStorage.setItem(requestKey, JSON.stringify({ trips, journalId }));
   } catch {}
 }
 
