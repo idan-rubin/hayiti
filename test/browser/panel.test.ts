@@ -683,16 +683,19 @@ await test('the whole trip is one route from its start to its end, summed up as 
     });
     const stops = [
       pin('a', '2026-06-14', '10:00', [52.37, 4.89], 1200), pin('b', '2026-06-14', '12:00', [52.09, 5.12], 3),
-      { ...pin('c', '2026-06-16', '10:00', [51.92, 4.48], 1), name: 'Market hall', sources: ['card'], count: 2500 }
+      { ...pin('c', '2026-06-16', '10:00', [51.92, 4.48], 0), name: 'Market hall', sources: ['card', 'photo'], refs: ['charge'], photoRefs: ['c0', 'c1'], count: 2500 },
+      { id: 'd', name: 'Kiosk', date: '2026-06-15', kind: 'visit', sources: ['card'], refs: ['kiosk'], count: 1 }
     ];
     await hostTrip(page, { id: 'photos', title: 'Photo trip', start: '2026-06-14', end: '2026-06-16', stops });
     await page.locator('#stops > li', { hasText: '1,200 photos' }).waitFor();
     await toggleWholeTrip(page);
-    const meters = distanceMeters(stops[0].xy, stops[1].xy) + distanceMeters(stops[1].xy, stops[2].xy);
+    const meters = distanceMeters([52.37, 4.89], [52.09, 5.12]) + distanceMeters([52.09, 5.12], [51.92, 4.48]);
     const km = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(meters / 1000);
-    assert.equal(await page.locator('#count').innerText(), `1,203 photos · 2,500 charges · 2 days · ${km} km`);
+    assert.equal(await page.locator('#count').innerText(), `1,205 photos · 2,501 charges · 3 days · ${km} km`);
     assert.deepEqual(await page.locator('.route-end').allInnerTexts(), ['Start', 'End']);
     assert.equal(await page.locator('.leaflet-overlay-pane path').count(), 2);
+    await page.locator('#stops button[data-day="2026-06-16"]').click();
+    await page.locator('#stops > li', { hasText: 'Credit card · 2 photos · 2,500 charges' }).waitFor();
   } finally {
     await browser.close();
   }

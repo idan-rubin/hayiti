@@ -1,6 +1,6 @@
 import { journalErrors } from '../domain/journal-errors.ts';
 import { JournalSchemaError, journalSchemaVersion, requireJournalSchema } from '../domain/journal-schema.ts';
-import { cleanTrip, cleanStop, isRecord, member, mergeGooglePins, mergeStops, point, reportSources, restoreGooglePin, safeDate, validOutcome, type Trip } from '../domain/core.ts';
+import { cleanTrip, cleanStop, hasReference, isRecord, member, mergeGooglePins, mergeStops, point, reportSources, restoreGooglePin, safeDate, validOutcome, type Trip } from '../domain/core.ts';
 import { dayStops, indexEdges, routeStops, walkingStats } from '../domain/daily-route.ts';
 import { journalId, loadState, storeState, type Bucket } from './storage.ts';
 import { correctStopLocation } from '../domain/stop-location.ts';
@@ -48,10 +48,12 @@ async function callTool(bucket: Bucket, owner: string, name: unknown, args: Reco
     if (!trip || !safeDate(args.date)) throw Error('טיול או תאריך לא נמצא');
     const stops = dayStops(trip, args.date).map(({
       photos,
+      photoRefs,
       ...stop
     }) => ({
       ...stop,
-      photoCount: photos.length
+      photoCount: photos.length,
+      photographs: photoRefs?.length ?? 0
     }));
     const route = routeStops(trip, args.date);
     const edges = indexEdges(trip);
@@ -99,7 +101,7 @@ async function callTool(bucket: Bucket, owner: string, name: unknown, args: Reco
   if (typeof args.tripId !== 'string' || !args.tripId.trim() || args.tripId !== args.tripId.trim() || args.tripId.length > 100 || !Array.isArray(args.stops) || args.stops.length > 200) throw Error('Supply a trip ID and up to 200 stops');
   if (args.googlePins !== undefined && (!Array.isArray(args.googlePins) || args.googlePins.length > 200)) throw Error('Supply up to 200 Google Pins');
   const incoming = args.stops.map(cleanStop);
-  if (incoming.some(s => !s.sources.length || !s.refs.length)) throw Error('Supply a source and stable reference for every stop');
+  if (incoming.some(s => !s.sources.length || !hasReference(s))) throw Error('Supply a source and stable reference for every stop');
   if (!trip && args.homeXY != null && !point(args.homeXY)) throw Error('Supply homeXY as [latitude, longitude] in degrees');
   const target = trip ?? cleanTrip({
     id: args.tripId,

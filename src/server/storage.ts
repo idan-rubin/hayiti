@@ -1,5 +1,5 @@
 import { cleanTrip, isRecord, journalCharacterLimit, type Journal } from '../domain/core.ts';
-import { journalSchemaVersion, requireJournalSchema } from '../domain/journal-schema.ts';
+import { journalSchemaVersion, requireStoredSchema } from '../domain/journal-schema.ts';
 export interface ObjectInfo {
   key: string;
   etag: string;
@@ -52,7 +52,7 @@ async function journalRevision(owner: string, object: ObjectInfo | null) {
 async function readStoredTrips(object: StoredObject): Promise<unknown[]> {
   const stored: unknown = JSON.parse(await object.text());
   if (!isRecord(stored)) throw Error('Invalid journal');
-  requireJournalSchema(stored.schemaVersion, true);
+  requireStoredSchema(stored.schemaVersion, true);
   if (!Array.isArray(stored.trips)) throw Error('Invalid journal');
   return stored.trips;
 }

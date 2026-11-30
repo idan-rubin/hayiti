@@ -64,17 +64,18 @@ await test('an earlier backed up photo adds its evidence without moving a curren
   const backup = example();
   const photo = backup.stops.find(stop => stop.id === 'cafe')!;
   photo.sources = ['photo'];
-  photo.refs = ['same-photo'];
+  photo.refs = [];
+  photo.photoRefs = ['same-photo'];
   photo.time = '10:00';
   const existing = structuredClone(backup);
   const current = existing.stops.find(stop => stop.id === 'cafe')!;
   current.time = '11:00';
   current.xy = [b[0] + 0.0001, b[1]];
   setDayRoutes(existing, date, [walking]);
-  photo.refs.push('related-photo');
+  photo.photoRefs.push('related-photo');
   const result = prepareTripBackup(backup, [existing]);
   assert.deepEqual(result.trip.edges, existing.edges);
-  assert.deepEqual(result.trip.stops.find(stop => stop.id === 'cafe'), { ...current, refs: photo.refs });
+  assert.deepEqual(result.trip.stops.find(stop => stop.id === 'cafe'), { ...current, photoRefs: photo.photoRefs });
   assert.equal(prepareTripBackup(backup, [result.trip]).routes, 0);
 });
 

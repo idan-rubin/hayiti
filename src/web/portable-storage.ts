@@ -1,5 +1,5 @@
 import { cleanTrip, isRecord, type Trip } from '../domain/core.ts';
-import { journalSchemaVersion, JournalSchemaError, requireJournalSchema } from '../domain/journal-schema.ts';
+import { journalSchemaVersion, JournalSchemaError, requireStoredSchema } from '../domain/journal-schema.ts';
 
 const legacyKey = 'masluli-portable-v2';
 const legacyDatabaseMarker = 'hayiti:indexeddb:1';
@@ -63,7 +63,7 @@ function readLegacyDatabase(database: IDBDatabase): Promise<string | null> {
   });
 }
 function cleanTrips(value: unknown, legacy: boolean): Trip[] {
-  requireJournalSchema(isRecord(value) ? value.schemaVersion : undefined, legacy);
+  requireStoredSchema(isRecord(value) ? value.schemaVersion : undefined, legacy);
   if (!isRecord(value) || !Array.isArray(value.trips)) throw Error('This portable journal could not be read. Keep the original file and try its backup.');
   return value.trips.map(cleanTrip);
 }

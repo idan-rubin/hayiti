@@ -532,7 +532,7 @@ function appendStopRow(s: Stop, i: number, list: Stop[], number: string) {
   const hints = [s.time, s.address, s.band, s.approx ? t('מיקום משוער') : ''].filter(Boolean);
   col.append(dom('div', hints.join(' · '), 'meta'));
   const captures = photoCount(s);
-  const evidence = [...(s.sources || []).map(k => captures ? quantity(captures, ' תמונות', 'photo', 'photos') : t(label[k])), s.count ? quantity(s.count, ' חיובים', 'charge', 'charges') : '', s.photos?.length ? quantity(s.photos.length, ' תמונות', 'photo', 'photos') : ''].filter(Boolean).join(' · ');
+  const evidence = [...(s.sources || []).map(k => k === 'photo' && captures ? quantity(captures, ' תמונות', 'photo', 'photos') : t(label[k])), s.count ? quantity(s.count, ' חיובים', 'charge', 'charges') : '', s.photos?.length ? quantity(s.photos.length, ' תמונות', 'photo', 'photos') : ''].filter(Boolean).join(' · ');
   if (evidence) col.append(dom('span', evidence, 'src'));
   if (s.notes) col.append(dom('div', s.notes, 'meta'));
   const actions = dom('div', undefined, 'tools');
@@ -690,7 +690,7 @@ function draw() {
     const meters = path.reduce((sum, xy, i) => i ? sum + distanceMeters(path[i - 1], xy) : 0, 0);
     const total = (count: (stop: Stop) => number) => trip.stops.reduce((sum, stop) => sum + count(stop), 0);
     const captures = total(photoCount), charges = total(stop => stop.count);
-    const recorded = routes.filter(route => route.stops.length).length;
+    const recorded = new Set(trip.stops.filter(stop => stop.kind !== 'origin').map(stop => stop.date)).size;
     $('count').textContent = [
       captures ? quantity(captures, ' תמונות', 'photo', 'photos') : '',
       charges ? quantity(charges, ' חיובים', 'charge', 'charges') : '',

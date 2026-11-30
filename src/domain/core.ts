@@ -33,6 +33,7 @@ export interface Stop {
   band: string;
   sources: Source[];
   refs: string[];
+  photoRefs?: string[];
   kind: typeof kinds[number];
   count: number;
   rank: number;
@@ -105,7 +106,7 @@ export function point(value: unknown): Point | null {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? [lat, lon] : null;
 }
 const googlePinLimit = 6500;
-const referenceLimit = 10_000;
+const photoReferenceLimit = 10_000;
 
 function validSavedAt(value: unknown): value is string {
   if (safeDate(value)) return true;
@@ -223,11 +224,12 @@ export function distanceMeters([lat, lon]: Point, [nextLat, nextLon]: Point): nu
 
 export const photoPinRadiusMeters = 100;
 
+const photoOnly = (sources: readonly Source[]) => sources.length === 1 && sources[0] === 'photo';
 function hasPhotoAssetRefs(stop: Stop): boolean {
-  return stop.sources.length === 1 && stop.sources[0] === 'photo' && stop.refs.length > 0;
+  return photoOnly(stop.sources) && !!stop.photoRefs?.length;
 }
-
-export const photoCount = (stop: Stop) => hasPhotoAssetRefs(stop) ? stop.refs.length : 0;
+export const photoCount = (stop: Stop) => stop.photoRefs?.length ?? 0;
+export const hasReference = (stop: Stop) => stop.refs.length > 0 || photoCount(stop) > 0;
 
 export function photoLocation(stop: Stop): stop is Stop & { xy: Point } {
   return stop.kind === 'visit' && stop.xy !== null && hasPhotoAssetRefs(stop) && !stop.photos.length && !stop.count;
@@ -242,14 +244,14 @@ function knownEarlier(time: string, than: string): boolean {
 
 function linkPhotoReferences(pin: Stop, incoming: Stop, keepLocation = false): 'linked' | 'skipped' {
   // Follow the journal's persisted reference limit. Spatial deduplication still works at capacity.
-  const refs = [...new Set([...pin.refs, ...incoming.refs])].slice(0, referenceLimit);
+  const refs = [...new Set([...pin.photoRefs ?? [], ...incoming.photoRefs ?? []])].slice(0, photoReferenceLimit);
   const time = incoming.captureTime || incoming.time;
   const current = pin.captureTime || pin.time;
   // A pin the traveler placed or timed by hand keeps collecting references and stays where they put it.
   const earlier = !keepLocation && !pin.edited && pin.date === incoming.date && photoLocation(pin) && photoLocation(incoming) && time &&
     (!current || knownEarlier(time, current)) &&
     distanceMeters(pin.photoAnchor ?? pin.xy, incoming.xy) <= photoPinRadiusMeters;
-  if (!earlier && refs.length === pin.refs.length) return 'skipped';
+  if (!earlier && refs.length === (pin.photoRefs?.length ?? 0)) return 'skipped';
   if (earlier && pin.xy) {
     pin.photoAnchor ??= pin.xy;
     pin.xy = incoming.xy;
@@ -257,7 +259,7 @@ function linkPhotoReferences(pin: Stop, incoming: Stop, keepLocation = false): '
     if (incoming.captureTime) pin.captureTime = incoming.captureTime;
     else delete pin.captureTime;
   }
-  pin.refs = refs;
+  pin.photoRefs = refs;
   return 'linked';
 }
 
@@ -293,6 +295,10 @@ export function cleanStop(value: unknown): Stop {
   if (captureTime && captureTime.slice(0, 5) !== time) throw Error('Capture time must match the local stop time');
   const anchor = point(value.photoAnchor);
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw Error('שעה לא תקינה');
+  const references = (list: unknown) => Array.isArray(list) ? list.map(r => text(r, 180)).filter(Boolean) : [];
+  const refs = [...new Set(references(value.refs))];
+  // Version 1 kept a photo pin's photographs among its references.
+  const photoRefs = [...new Set([...references(value.photoRefs), ...photoOnly(sourceKeys) ? refs : []])].slice(0, photoReferenceLimit);
   return {
     id: text(value.id, 140) || crypto.randomUUID(),
     name: name || unidentifiedMerchant,
@@ -307,7 +313,8 @@ export function cleanStop(value: unknown): Stop {
     ...(reviewReason ? { reviewReason } : {}),
     band: text(value.band, 180),
     sources: sourceKeys,
-    refs: [...new Set(Array.isArray(value.refs) ? value.refs.map(r => text(r, 180)).filter(Boolean) : [])].slice(0, referenceLimit),
+    refs: photoOnly(sourceKeys) ? [] : refs.slice(0, 100),
+    ...(photoRefs.length ? { photoRefs } : {}),
     kind,
     count: typeof value.count === 'number' && Number.isSafeInteger(value.count) ? Math.min(10000, Math.max(0, value.count)) : 0,
     rank: typeof value.rank === 'number' && Number.isFinite(value.rank) ? value.rank : 0,
@@ -390,6 +397,7 @@ export function combineEvidence(target: Stop, source: Stop): void {
   target.photos = photos;
   target.sources = [...new Set([...target.sources, ...source.sources])];
   target.refs = [...new Set([...target.refs, ...source.refs])];
+  if (source.photoRefs) target.photoRefs = [...new Set([...target.photoRefs ?? [], ...source.photoRefs])];
   target.address ||= source.address;
   if (!target.xy && source.xy) {
     target.xy = source.xy;
@@ -433,8 +441,9 @@ export function mergeStops(trip: Trip, incoming: readonly unknown[], restoredIds
     // Prefer stable asset identity, then a unique named visit, before spatial matching.
     const isPhoto = photoLocation(stop);
     const hasAssetRefs = hasPhotoAssetRefs(stop);
-    const refs = new Set(stop.refs);
-    const sharesReference = (saved: Stop) => saved.refs.some(ref => refs.has(ref));
+    const refs = new Set([...stop.refs, ...stop.photoRefs ?? []]);
+    const known = (ref: string) => refs.has(ref);
+    const sharesReference = (saved: Stop) => saved.refs.some(known) || !!saved.photoRefs?.some(known);
     // A photo's asset ID follows the stop when the traveler corrects its day. Other days are searched only for
     // stops they changed, so two photos that happen to share a reference on different days stay separate.
     const repeated = day.find(sharesReference) ?? (hasAssetRefs
@@ -448,7 +457,7 @@ export function mergeStops(trip: Trip, incoming: readonly unknown[], restoredIds
     if (sameId || repeated) {
       // Unrelated older records can reuse an ID. Their saved routes must not move to this stop.
       if (repeated) restoredIds?.set(stop.id, repeated.id);
-      else if (restoredIds && sameId && (!stop.refs.length || !sameId.refs.length) && normalized(sameId.name) === normalized(stop.name)) {
+      else if (restoredIds && sameId && (!refs.size || !hasReference(sameId)) && normalized(sameId.name) === normalized(stop.name)) {
         restoredIds.set(stop.id, sameId.id);
       }
       const saved = repeated ?? (sameId?.date === stop.date && normalized(sameId.name) === normalized(stop.name) ? sameId : undefined);
@@ -459,7 +468,7 @@ export function mergeStops(trip: Trip, incoming: readonly unknown[], restoredIds
       continue;
     }
     // Backup records without references have only their own ID to identify them on a repeat restore.
-    const matches = restoredIds && !stop.refs.length ? [] : day.filter(s => corroborates(s, stop) &&
+    const matches = restoredIds && !refs.size ? [] : day.filter(s => corroborates(s, stop) &&
       (!isPhoto || !s.xy || distanceMeters(s.xy, stop.xy) <= photoPinRadiusMeters));
     if (matches.length === 1) {
       combineEvidence(matches[0], stop);
