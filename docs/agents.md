@@ -8,6 +8,16 @@ ChatGPT uses `list_trips`, `get_day` and `add_trip_stops` to reconcile approved 
 
 If a traveler identifies a misclassified taxi ride, read `get_day` and pass its `revision` as `expectedRevision` to `set_day_routes`. Set `correctTaxi: true` on that exact leg and supply walking directions or an explicit gap. The former pickup and drop-off become ordinary visits. They can then be reordered independently. Portable route files accept the same correction flag on the leg.
 
+## Continuing a trip conversation
+
+Today the hosted map and ChatGPT share trip records through the tools above. Hayiti has no adapter to read or append messages in a native ChatGPT thread. The following is the acceptance case for adding that capability.
+
+1. In a private ChatGPT conversation about a synthetic trip, ask about a stop and receive a reply. Open that conversation in Hayiti. Both messages should appear with their original wording, speakers and order.
+2. Select another day and stop. Ask “Where did I go after this?” in Hayiti. The agent should use the selected trip, local date and stop as context. Return to the original ChatGPT thread and continue from the question and reply there. Refresh each view and check that each turn appears once.
+3. Open a shared map link and a second account. Both must keep the traveler’s conversation private. The traveler can browse dates and stops without starting an exchange or changing the itinerary.
+
+The same continuity requirement applies to the other [Agentic Skins](https://github.com/idan-rubin/agentic-skins) reference app, weightomo. Each skin carries its own view context.
+
 ## Generate directions with OSRM
 
 An agent with access to an OSRM-compatible router can use the bundled TypeScript adapter. Configure the route URLs for the pedestrian and driving datasets available to you. OSRM's travel mode depends on the profile used to prepare each dataset. The adapter also checks the travel mode returned by the router. [OSRM API documentation](https://project-osrm.org/docs/v5.24.0/api/)
