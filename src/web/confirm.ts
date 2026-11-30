@@ -1,16 +1,25 @@
 import { element as el } from './dom.ts';
 import { language } from './language.ts';
 
+let pendingAnswer: ((answer: boolean) => void) | undefined;
+
+export function closeConfirmation(answer = false) {
+  el('confirmBox').close();
+  pendingAnswer?.(answer);
+  pendingAnswer = undefined;
+}
+
 export function ask(message: string, action: string): Promise<boolean> {
+  closeConfirmation();
   const box = el('confirmBox');
   el('confirmText').textContent = message;
   el('confirmYes').textContent = action;
   el('confirmNo').textContent = language === 'he' ? 'ביטול' : 'Cancel';
   return new Promise(resolve => {
-    box.returnValue = '';
-    box.addEventListener('close', () => resolve(box.returnValue === 'yes'), { once: true });
-    el('confirmYes').onclick = () => box.close('yes');
-    el('confirmNo').onclick = () => box.close();
+    pendingAnswer = resolve;
+    box.oncancel = event => { event.preventDefault(); closeConfirmation(); };
+    el('confirmYes').onclick = () => closeConfirmation(true);
+    el('confirmNo').onclick = () => closeConfirmation();
     box.showModal();
   });
 }

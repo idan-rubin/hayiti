@@ -1,7 +1,7 @@
 import { cleanTrip, type Trip } from '../domain/core.ts';
-import { GuestConflict, prepareGuestMerge, UnreadableDraft } from './guest-draft.ts';
+import { bindGuestMergeRequest, GuestConflict, prepareGuestMerge, takeGuestMergeRequest, UnreadableDraft } from './guest-draft.ts';
 import type { LoadedGuestDraft as GuestDraft } from './guest-storage.ts';
-import { journalStorage, SaveRejected } from './journal-storage.ts';
+import { journalStorage, SaveRejected, type AccountJournal } from './journal-storage.ts';
 import { PortableConflict, PortableRecordMissing, type LoadedPortableDraft } from './portable-storage.ts';
 import { JournalSchemaError } from '../domain/journal-schema.ts';
 
@@ -24,11 +24,13 @@ export class JournalSession {
   recoveredTripIds?: ReadonlySet<string>;
   day = localToday();
   mode: Mode = 'initial';
+  onJournalChange?: () => void;
   guestPersistence: 'shared' | 'tab' | 'memory' = 'shared';
   private selectedId?: string;
+  private accountId = '';
   private rev = '';
   private epoch = 0;
-  private saving = false;
+  private savingEpoch: number | null = null;
   // The guest draft as this tab last read or wrote it, and how many times it took over another tab's version.
   private draftSeen = '';
   private adopted = 0;
@@ -44,6 +46,10 @@ export class JournalSession {
     return this.rev + '/' + this.adopted;
   }
 
+  get journalId() {
+    return this.accountId || null;
+  }
+
   get trip() {
     return this.trips.find(trip => trip.id === this.selectedId) ?? null;
   }
@@ -53,20 +59,27 @@ export class JournalSession {
     this.day = trip && day && day >= trip.start && day <= trip.end ? day : trip?.start ?? localToday();
   }
 
-  private replace(mode: Mode, trips: Trip[], rev = '', preferredId = this.selectedId) {
+  private replace(mode: Mode, trips: Trip[], rev = '', preferredId = this.selectedId, accountId = '') {
+    const changedJournal = this.accountId !== accountId;
     this.epoch++;
     this.mode = mode;
+    this.accountId = accountId;
     this.trips = trips;
     this.rev = rev;
     this.select(trips.find(trip => trip.id === preferredId) ?? trips[0], this.day);
+    if (changedJournal) this.onJournalChange?.();
+  }
+
+  private takeAccount(account: AccountJournal, preferredId = this.selectedId) {
+    this.replace('account', account.trips, account.rev, preferredId, account.journalId);
   }
 
   /** Adopt another tab's draft and change the revision so open forms detect the conflict. */
   async adoptGuestDraft() {
-    if (this.mode !== 'guest' || this.saving) return false;
+    if (this.mode !== 'guest' || this.savingEpoch !== null) return false;
     const epoch = this.epoch, seen = this.draftSeen;
     const draft = await this.storage.readGuest();
-    if (this.mode !== 'guest' || this.saving || epoch !== this.epoch || seen !== this.draftSeen || draft.version === this.draftSeen) return false;
+    if (this.mode !== 'guest' || this.savingEpoch !== null || epoch !== this.epoch || seen !== this.draftSeen || draft.version === this.draftSeen) return false;
     this.takeDraft(draft);
     return true;
   }
@@ -92,7 +105,7 @@ export class JournalSession {
    * A draft in this browser may have been made by someone other than the person now signed in,
    * so `approveMerge` decides whether it joins the account.
    */
-  async load(portable: boolean, copyTitle: (title: string) => string, approveMerge: (draft: Trip[]) => Promise<boolean>, afterConflict = false): Promise<LoadResult> {
+  async load(portable: boolean, copyTitle: (title: string) => string, approveMerge: (draft: Trip[], journalId: string) => Promise<boolean>, afterConflict = false): Promise<LoadResult> {
     const revision = this.rev;
     // A read started before the rejected write can still return its old revision.
     if (afterConflict && this.loading) await this.loading.catch(() => {});
@@ -110,9 +123,9 @@ export class JournalSession {
     return result;
   }
 
-  private async read(portable: boolean, copyTitle: (title: string) => string, approveMerge: (draft: Trip[]) => Promise<boolean>): Promise<LoadResult> {
+  private async read(portable: boolean, copyTitle: (title: string) => string, approveMerge: (draft: Trip[], journalId: string) => Promise<boolean>): Promise<LoadResult> {
     if (portable) {
-      if (this.saving && this.mode === 'portable-recovery') return { kind: 'unchanged' };
+      if (this.savingEpoch !== null && this.mode === 'portable-recovery') return { kind: 'unchanged' };
       if (this.mode !== 'memory') {
         const draft = await this.storage.readPortable();
         if (draft) this.takePortable(draft);
@@ -120,10 +133,10 @@ export class JournalSession {
       }
       return { kind: 'portable' };
     }
-    const revisionAtRead = this.rev;
-    const epochAtRead = this.epoch;
+    const revisionAtRequest = this.rev;
+    // Only this first account read may identify the destination chosen at sign-in.
+    const signInDraft = takeGuestMergeRequest();
     const account = await this.storage.readAccount();
-    const superseded = () => this.mode === 'account' && (this.rev !== revisionAtRead || this.epoch !== epochAtRead || (this.saving && account?.rev === this.rev));
     if (!account) {
       const expired = this.mode === 'account';
       if (expired) this.replace('guest', []);
@@ -138,9 +151,17 @@ export class JournalSession {
       return { kind: expired && !this.trips.length ? 'signed-out' : 'guest' };
     }
 
-    if (this.mode === 'account' && (this.rev !== revisionAtRead || (this.saving && account.rev === this.rev))) {
+    bindGuestMergeRequest(signInDraft, account.journalId);
+    if (this.mode === 'account' && this.accountId !== account.journalId) {
+      // Show the verified destination before consulting device storage or asking for consent.
+      // Merge preparation mutates its snapshot, so keep that separate from the displayed trips.
+      this.takeAccount(structuredClone(account));
+    } else if (this.mode === 'account' && (this.rev !== revisionAtRequest || (this.savingEpoch === this.epoch && account.rev === this.rev))) {
       return { kind: 'unchanged' };
     }
+    const revisionAtRead = this.rev;
+    const epochAtRead = this.epoch;
+    const superseded = () => this.mode === 'account' && (this.rev !== revisionAtRead || this.epoch !== epochAtRead || (this.savingEpoch === this.epoch && account.rev === this.rev));
     let guest: Trip[];
     try {
       const draft = await this.storage.readGuest();
@@ -151,21 +172,21 @@ export class JournalSession {
     }
     catch (error) {
       if (superseded()) return { kind: 'unchanged' };
-      this.replace('account', account.trips, account.rev);
+      this.takeAccount(account);
       if (error instanceof UnreadableDraft) return { kind: 'account-unreadable-draft' };
       return { kind: 'draft-unavailable', reason: error instanceof Error ? error.message : String(error) };
     }
-    const approved = !guest.length || await approveMerge(guest);
+    const approved = !guest.length || await approveMerge(guest, account.journalId);
     if (superseded()) return { kind: 'unchanged' };
     if (!approved) {
       // The draft stays in the browser, untouched, and out of this account.
-      this.replace('account', account.trips, account.rev);
+      this.takeAccount(account);
       return { kind: 'draft-left-out' };
     }
     let started: Trip[] | undefined;
     let copies: number;
     try {
-      ({ changed: started, copies } = await prepareGuestMerge(account.trips, guest, copyTitle));
+      ({ changed: started, copies } = await prepareGuestMerge(account.trips, guest, copyTitle, account.journalId));
       if (superseded()) return { kind: 'unchanged' };
       if (started.length) account.rev = await this.storage.writeAccount(account);
     } catch (error) {
@@ -182,7 +203,7 @@ export class JournalSession {
     }
     if (superseded()) return { kind: 'unchanged' };
     const preferred = started.find(trip => trip.id === this.selectedId) ?? started[0];
-    this.replace('account', account.trips, account.rev, preferred?.id);
+    this.takeAccount(account, preferred?.id);
     try {
       // Only the trips that were shown and uploaded leave the browser.
       if (guest.length) await this.storage.retireGuest(guest);
@@ -191,13 +212,13 @@ export class JournalSession {
   }
 
   async change(edit: () => void): Promise<EditResult> {
-    if (this.saving || this.mode === 'snapshot') return 'ignored';
+    if (this.savingEpoch !== null || this.mode === 'snapshot') return 'ignored';
     if ((this.loading && this.mode !== 'account') || this.mode === 'initial') return 'loading';
-    this.saving = true;
+    this.savingEpoch = this.epoch;
     try {
       return await this.apply(edit);
     } finally {
-      this.saving = false;
+      this.savingEpoch = null;
     }
   }
 
@@ -210,7 +231,7 @@ export class JournalSession {
       edit();
       this.trips = this.trips.map(cleanTrip);
       if (this.mode === 'account') {
-        const rev = await this.storage.writeAccount({ trips: this.trips, rev: this.rev });
+        const rev = await this.storage.writeAccount({ trips: this.trips, rev: this.rev, journalId: this.accountId });
         if (epoch === this.epoch) this.rev = rev;
       } else if (this.mode === 'guest' || this.mode === 'portable' || this.mode === 'portable-recovery') {
         try {

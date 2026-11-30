@@ -18,7 +18,7 @@ async function hostTrip(page: Page, trip: object | null) {
   await page.route(origin + '/**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname.startsWith('/api/')) {
-      return trip ? route.fulfill({ json: { schemaVersion: journalSchemaVersion, trips: [trip], rev: 'r1' } }) : route.fulfill({ status: 401 });
+      return trip ? route.fulfill({ json: { schemaVersion: journalSchemaVersion, journalId: 'test-journal', trips: [trip], rev: 'r1' } }) : route.fulfill({ status: 401 });
     }
     try {
       const body = await readFile(new URL('../../dist/web' + pathname, import.meta.url));

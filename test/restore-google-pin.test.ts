@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { cleanTrip, mergeGooglePins, removeGooglePin } from '../src/domain/core.ts';
 import { shareableTrip } from '../src/domain/share-format.ts';
 import { journalAPI } from '../src/server/journal-api.ts';
-import { loadState, storeState } from '../src/server/storage.ts';
+import { loadState } from '../src/server/storage.ts';
 import { tools } from '../src/server/tools.ts';
 import { MemoryBucket } from './memory-bucket.ts';
 
@@ -20,7 +20,7 @@ async function fixture() {
     googlePins: [pin]
   });
   removeGooglePin(trip, pin.id);
-  await storeState(bucket, 'alice', [trip], '');
+  await bucket.seedJournal('alice', [trip]);
   async function call(name: string, args: Record<string, unknown>, owner: string | null = 'alice') {
     const response = await journalAPI(new Request('https://journal.example/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

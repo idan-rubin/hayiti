@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { cleanTrip, reportSources, reportStates, validOutcome } from '../src/domain/core.ts';
 import { routeStops } from '../src/domain/daily-route.ts';
 import { handleRequest } from '../src/server/app.ts';
-import { loadState, storeState } from '../src/server/storage.ts';
+import { loadState } from '../src/server/storage.ts';
 import { journalSchemaVersion } from '../src/domain/journal-schema.ts';
 import { MemoryBucket } from './memory-bucket.ts';
 const base = 'https://maps.example',
@@ -165,7 +165,7 @@ await test('get_day follows route order and keeps off-route evidence', async () 
     { ...first, id: 'maybe', kind: 'uncertain', rank: 11 },
     { ...first, id: 'tomorrow', date: trip.end }
   );
-  await storeState(env.BUCKET, 'alice', [trip], '');
+  await env.BUCKET.seedJournal('alice', [trip]);
   const response = await (await tool('get_day', { tripId: trip.id, date: trip.start })).json();
   const day = JSON.parse(response.result.content[0].text);
   assert.deepEqual(day.stops.map((stop: { id: string }) => stop.id), ['hotel', 'sample-1', 'sample-2', 'online', 'maybe']);
@@ -207,6 +207,35 @@ await test('a server-side MCP client can save stops with a host-verified identit
   assert.equal(response.status, 200);
   assert.equal((await loadState(env.BUCKET, 'alice')).trips[0].stops.length, 2);
 });
+await test('web revisions stay bound to the account before and after its first save', async t => {
+  const { env, dispatch, post, trip } = fixture();
+  // An object store may give identical content the same ETag under different keys.
+  t.mock.method(crypto, 'randomUUID', () => '00000000-0000-4000-8000-000000000001');
+  const read = async (owner: string) => (await dispatch(new Request(base + '/api/journal'), owner)).json();
+  const save = (owner: string, journalId: string, rev: string) => post('/api/journal', { schemaVersion: journalSchemaVersion, trips: [trip], journalId, rev }, owner);
+  const alice = await read('alice'), bob = await read('bob');
+  assert.notEqual(alice.rev, bob.rev);
+  assert.ok(alice.journalId && bob.journalId);
+  assert.notEqual(alice.journalId, bob.journalId);
+  assert.equal((await save('bob', bob.journalId, alice.rev)).status, 409);
+  assert.equal((await save('bob', alice.journalId, bob.rev)).status, 409);
+  assert.equal((await save('bob', bob.journalId, '')).status, 409);
+  assert.deepEqual(await read('bob'), bob);
+  for (const [owner, initial] of [['alice', alice], ['bob', bob]] as const) {
+    const first = await save(owner, initial.journalId, initial.rev);
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).rev, (await read(owner)).rev);
+  }
+  const savedAlice = await read('alice'), savedBob = await read('bob');
+  assert.equal(savedAlice.journalId, alice.journalId);
+  assert.equal(savedBob.journalId, bob.journalId);
+  assert.notEqual(savedAlice.rev, savedBob.rev);
+  assert.equal((await save('bob', savedBob.journalId, savedAlice.rev)).status, 409);
+  const raw = await env.BUCKET.get('journal/bob');
+  assert.ok(raw);
+  assert.equal((await save('bob', savedBob.journalId, raw.etag)).status, 409);
+  assert.deepEqual(await read('bob'), savedBob);
+});
 await test('competing edits conflict; request headers alone never establish an identity', async () => {
   const {
     env,
@@ -214,9 +243,11 @@ await test('competing edits conflict; request headers alone never establish an i
     dispatch,
     post
   } = fixture();
-  const rev = await storeState(env.BUCKET, 'alice', [trip], '');
+  const rev = await env.BUCKET.seedJournal('alice', [trip]);
+  const { journalId } = await (await dispatch(new Request(base + '/api/journal'), 'alice')).json();
   const writes = await Promise.all([1, 2].map(i => post('/api/journal', {
     schemaVersion: journalSchemaVersion,
+    journalId,
     trips: [{
       ...trip,
       title: 'Revision ' + i
@@ -269,9 +300,15 @@ for (const site of [base, companion]) await test('redacted route, isolation, ret
   trip.home = trip.stops[0].name;
   trip.homeXY = trip.stops[0].xy;
   trip.stops[1].notes = 'sensitive note';
-  await storeState(env.BUCKET, 'alice', [trip], '');
-  async function manage(action: unknown, user = 'alice') {
-    const result = await post('/api/route-links', action, user, site);
+  await env.BUCKET.seedJournal('alice', [trip]);
+  async function readJournalId(user: string): Promise<string> {
+    const response = await dispatch(new Request(site + '/api/journal'), user);
+    return (await response.json()).journalId;
+  }
+  const alice = await readJournalId('alice');
+  const bob = await readJournalId('bob');
+  async function manage(action: Record<string, unknown>, user = 'alice', journalId = alice) {
+    const result = await post('/api/route-links', { ...action, journalId }, user, site);
     if (site === base || !result.ok) return result;
     const {
       relay
@@ -286,11 +323,16 @@ for (const site of [base, companion]) await test('redacted route, isolation, ret
       id,
       tripId: trip.id
     };
+  assert.equal((await post('/api/route-links', create, 'alice', site)).status, 426);
+  for (const action of [create, { type: 'list' }, { type: 'revoke', id }]) {
+    assert.equal((await manage(action, 'bob')).status, 409);
+  }
   const made = await manage(create);
   assert.equal(made.status, 200);
   const {
     url
   } = await made.json();
+  assert.deepEqual((await (await manage({ type: 'list' })).json()).links.map((link: { url: string }) => link.url), [url]);
   assert.equal((await (await manage(create)).json()).url, url);
   const read = () => dispatch(new Request(base + '/api/route-links', {
     headers: {
@@ -308,7 +350,7 @@ for (const site of [base, companion]) await test('redacted route, isolation, ret
   assert.equal((await manage({
     type: 'revoke',
     id
-  }, 'bob')).status, 404);
+  }, 'bob', bob)).status, 404);
   assert.equal((await manage({
     type: 'revoke',
     id
@@ -403,7 +445,7 @@ await test('agents can continue a day preview without mixing in other or unassig
 await test('agent retries respect private Google Pin removals without creating a new revision', async () => {
   const { tool, trip, env } = fixture();
   trip.removedGooglePinIds = ['removed'];
-  const rev = await storeState(env.BUCKET, 'alice', [trip], '');
+  const rev = await env.BUCKET.seedJournal('alice', [trip]);
   const pin = { id: 'removed', name: 'Park', xy: [52, 4], date: trip.start };
   const result = await (await tool('add_trip_stops', { tripId: trip.id, stops: [], googlePins: [pin] })).json();
   assert.deepEqual(JSON.parse(result.result.content[0].text).googlePins, { added: 0, linked: 0, skipped: 0, previouslyRemoved: 1 });
@@ -437,7 +479,7 @@ await test('chat corrects an existing stop by revision and confirms attendance s
   const candidate = { ...first, id: 'pending', name: 'Unidentified merchant', xy: null, kind: 'uncertain' as const, rank: 1.5 };
   trip.stops.push(candidate);
   trip.edges.push({ a: first.id, b: last.id, type: 'walk', m: 300, line: [first.xy!, last.xy!] });
-  await storeState(env.BUCKET, 'alice', [trip], '');
+  await env.BUCKET.seedJournal('alice', [trip]);
   const dayArgs = { tripId: trip.id, date: trip.start };
   const day = JSON.parse((await (await tool('get_day', dayArgs)).json()).result.content[0].text);
   const args = { ...dayArgs, stopId: candidate.id, expectedRevision: day.revision, address: 'Museum district' };
@@ -479,7 +521,7 @@ await test('generalizing a stop removes its old path and keeps the taxi ride and
   const unaffected = { a: last.id, b: 'next', type: 'same' as const, line: [], m: 0 };
   trip.edges.push({ a: 'base', b: first.id, type: 'walk', line: [trip.homeXY, first.xy!], m: 120 },
     { a: first.id, b: last.id, type: 'taxi', line: [first.xy!, last.xy!], m: 600 }, unaffected);
-  const revision = await storeState(env.BUCKET, 'alice', [trip], '');
+  const revision = await env.BUCKET.seedJournal('alice', [trip]);
   const args = { tripId: trip.id, date: trip.start, stopId: first.id, expectedRevision: revision,
     name: 'Neighborhood visit', xy: [51.924, 4.48], approx: true };
   const result = await (await tool('correct_stop_location', args)).json();
@@ -495,7 +537,7 @@ await test('confirming a stop between known taxi endpoints places it after the r
   const [first, last] = trip.stops;
   trip.stops.push({ ...first, id: 'pending', rank: 1.5, kind: 'uncertain' });
   trip.edges.push({ a: first.id, b: last.id, type: 'taxi', line: [first.xy!, last.xy!], m: 600 });
-  const revision = await storeState(env.BUCKET, 'alice', [trip], '');
+  const revision = await env.BUCKET.seedJournal('alice', [trip]);
   const result = await (await tool('correct_stop_location', { tripId: trip.id, date: trip.start,
     stopId: 'pending', expectedRevision: revision, address: 'City center', confirmVisit: true })).json();
   assert.equal(JSON.parse(result.result.content[0].text).updated, true);
@@ -510,7 +552,7 @@ await test('adding the first pin puts the stop after an independently recorded t
   trip.stops.push({ ...first, id: 'unlocated', name: 'Unidentified merchant', rank: 1.5, xy: null });
   const ride = { a: first.id, b: last.id, type: 'taxi' as const, line: [first.xy!, last.xy!], m: 450 };
   trip.edges.push(ride);
-  const revision = await storeState(env.BUCKET, 'alice', [trip], '');
+  const revision = await env.BUCKET.seedJournal('alice', [trip]);
   const args = { tripId: trip.id, date: trip.start, stopId: 'unlocated', expectedRevision: revision,
     address: 'Museum square', xy: [51.922, 4.48] };
   const result = await (await tool('correct_stop_location', args)).json();

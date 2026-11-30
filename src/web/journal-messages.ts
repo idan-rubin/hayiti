@@ -2,6 +2,8 @@ import { journalErrors } from '../domain/journal-errors.ts';
 import { language } from './language.ts';
 export const messages: Record<string, string> = {
   ...journalErrors,
+  "יש לטעון את העמוד מחדש כדי לנהל קישורים.": "Reload this page to manage sharing links.",
+  "החשבון השתנה. יש לרענן את היומן לפני ניהול קישורים.": "Your account changed. Refresh the journal before managing sharing links.",
   "סוג מפה": "Map style",
   "שפה": "Language",
   "רחובות": "Streets",

@@ -35,7 +35,7 @@ function mcp(bucket: MemoryBucket, name: string, args: unknown) {
 
 await test('an older browser cannot strip fields from a newer journal with a full save', async () => {
   const bucket = new MemoryBucket(), trip = tripFixture();
-  const rev = await storeState(bucket, owner, [trip], '');
+  const rev = await bucket.seedJournal(owner, [trip]);
   const before = await bucket.get(key);
   assert.ok(before);
   const oldTrip = structuredClone(trip);
@@ -57,13 +57,13 @@ await test('an older browser cannot strip fields from a newer journal with a ful
 
 await test('a current browser reads and saves the versioned format without losing metadata', async () => {
   const bucket = new MemoryBucket(), trip = tripFixture();
-  const rev = await storeState(bucket, owner, [trip], '');
+  const rev = await bucket.seedJournal(owner, [trip]);
   const read = await (await web(bucket)).json();
   assert.equal(read.schemaVersion, schemaVersion);
   assert.equal(read.rev, rev);
   assert.deepEqual(read.trips, [trip]);
   const changed = { ...trip, title: 'Updated title' };
-  const saved = await web(bucket, { schemaVersion, trips: [changed], rev });
+  const saved = await web(bucket, { ...read, trips: [changed] });
   assert.equal(saved.status, 200);
   const current = await loadState(bucket, owner);
   assert.notEqual(current.rev, rev);
@@ -92,13 +92,14 @@ await test('legacy stored journals migrate only on a safe current-server write, 
 
 await test('an older server refuses to read or overwrite a future stored journal', async () => {
   const bucket = new MemoryBucket(), trip = tripFixture();
+  const { journalId } = await (await web(bucket)).json();
   const raw = JSON.stringify({ schemaVersion: schemaVersion + 1, trips: [{ ...trip, futureField: 'keep' }] });
   const stored = await bucket.put(key, raw);
   assert.ok(stored);
   await assert.rejects(loadState(bucket, owner), /reload/i);
   await assert.rejects(storeState(bucket, owner, [trip], stored.etag), /reload/i);
   assert.equal((await web(bucket)).status, 426);
-  assert.equal((await web(bucket, { schemaVersion, trips: [trip], rev: stored.etag })).status, 426);
+  assert.equal((await web(bucket, { schemaVersion, journalId, trips: [trip], rev: stored.etag })).status, 426);
   const tool = await (await mcp(bucket, 'add_trip_stops', { tripId: trip.id, stops: [] })).json();
   assert.equal(tool.result.isError, true);
   assert.match(tool.result.content[0].text, /reload/i);
@@ -114,12 +115,14 @@ await test('the browser advertises its schema and surfaces reload-required save 
       posted = JSON.parse(String(init.body));
       return Response.json({ error: 'The journal format has changed. Reload this page before saving.' }, { status: 426 });
     }
-    return Response.json({ schemaVersion, trips: [trip], rev: 'revision' });
+    return Response.json({ schemaVersion, journalId: 'test-journal', trips: [trip], rev: 'revision' });
   });
-  assert.deepEqual(await journalStorage.readAccount(), { trips: [trip], rev: 'revision' });
-  await assert.rejects(journalStorage.writeAccount({ trips: [trip], rev: 'revision' }), error =>
+  const account = { journalId: 'test-journal', trips: [trip], rev: 'revision' };
+  assert.deepEqual(await journalStorage.readAccount(), account);
+  await assert.rejects(journalStorage.writeAccount(account), error =>
     error instanceof SaveRejected && error.status === 426 && /reload/i.test(error.message));
   assert.equal(posted?.schemaVersion, schemaVersion);
+  assert.equal(posted?.journalId, account.journalId);
 });
 
 await test('the browser refuses unsupported account replies before sanitizing their trips', async t => {

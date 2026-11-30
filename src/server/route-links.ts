@@ -15,7 +15,7 @@ type Action = {
   includeOrigin: boolean;
 };
 import { readSharedRoute, shareableTrip } from '../domain/share-format.ts';
-import { loadState } from './storage.ts';
+import { journalId, loadState } from './storage.ts';
 import { safeDate } from '../domain/core.ts';
 const namespacePattern = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -134,6 +134,8 @@ async function ownerAction(request: Request, env: Bindings, isPublisher: boolean
   if (!env.HAYITI_SHARE_RELAY) return bad('שיתוף הקישורים אינו זמין כעת.', 503);
   const data = await request.json();
   if (!['create', 'list', 'revoke'].includes(data?.type)) return bad('פעולה לא מוכרת.');
+  if (!data.journalId) return bad('יש לטעון את העמוד מחדש כדי לנהל קישורים.', 426);
+  if (data.journalId !== await journalId(user)) return bad('החשבון השתנה. יש לרענן את היומן לפני ניהול קישורים.', 409);
   const key = await macKey(env.HAYITI_SHARE_RELAY);
   const owner = await sign(key, JSON.stringify(['owner', isPublisher ? 'public' : 'private', user]));
   let action: Action = {

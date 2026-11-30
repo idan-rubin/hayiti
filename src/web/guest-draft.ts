@@ -4,32 +4,76 @@ import type { LoadedGuestDraft } from './guest-storage.ts';
 export { guestKey, readGuest, onGuestChange, UnreadableDraft, GuestConflict } from './guest-storage.ts';
 
 const requestKey = 'hayiti-guest-merge-requested';
+const mergeFragment = '#guest-merge=';
 
 export function requestGuestMerge(requested: boolean, trips: Trip[] = []) {
   try {
     sessionStorage.removeItem(requestKey);
-    if (requested) sessionStorage.setItem(requestKey, JSON.stringify(trips));
+    if (requested && trips.length) {
+      const token = crypto.randomUUID();
+      sessionStorage.setItem(requestKey, JSON.stringify({ trips, token, journalId: null }));
+      return mergeFragment + token;
+    }
+  } catch {}
+  return '';
+}
+
+function readMergeRequest() {
+  const saved: unknown = JSON.parse(sessionStorage.getItem(requestKey) ?? 'null');
+  // Older tabs stored only the trips, so their intended destination is unknown.
+  if (isRecord(saved) && Array.isArray(saved.trips) && (saved.journalId === null || typeof saved.journalId === 'string')) {
+    return { trips: saved.trips, token: saved.token, journalId: saved.journalId };
+  }
+  return undefined;
+}
+
+export function takeGuestMergeRequest(): unknown[] | undefined {
+  try {
+    if (!location.hash.startsWith(mergeFragment)) return;
+    const token = location.hash.slice(mergeFragment.length);
+    try {
+      const request = readMergeRequest();
+      if (!token || request?.journalId !== null || request.token !== token) return;
+      sessionStorage.removeItem(requestKey);
+      return request.trips;
+    } finally {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+  } catch { return undefined; }
+}
+
+export function bindGuestMergeRequest(trips: unknown[] | undefined, journalId: string) {
+  if (!trips) return;
+  try {
+    if (sessionStorage.getItem(requestKey) === null) sessionStorage.setItem(requestKey, JSON.stringify({ trips, journalId }));
   } catch {}
 }
 
-export function guestMergeRequested(trips: Trip[]) {
-  try { return sessionStorage.getItem(requestKey) === JSON.stringify(trips); }
-  catch { return false; }
+export function guestMergeRequested(trips: Trip[], journalId: string) {
+  try {
+    const request = readMergeRequest();
+    return request?.journalId === journalId && JSON.stringify(request.trips) === JSON.stringify(trips);
+  } catch { return false; }
 }
 
 export async function writeGuest(trips: Trip[], expectedVersion: string) {
   const saved = await updateGuest(record => {
-    if (record.version !== expectedVersion) return { result: { conflict: true, draft: { version: record.version, trips: record.trips }, covered: false } };
-    const covered = guestMergeRequested(record.trips);
+    if (record.version !== expectedVersion) return { result: { conflict: true, draft: { version: record.version, trips: record.trips }, previous: record.trips } };
+    const previous = record.trips;
     record.trips = trips;
     record.version = crypto.randomUUID();
     if (!trips.length) record.attempts = [];
-    return { write: true, result: { conflict: false, draft: { version: record.version, trips }, covered } };
+    return { write: true, result: { conflict: false, draft: { version: record.version, trips }, previous } };
   });
   const persistence = guestPersistence();
   const draft: LoadedGuestDraft = { ...saved.draft, ...(persistence !== 'shared' ? { persistence } : {}) };
   if (saved.conflict) throw new GuestConflict(draft);
-  if (saved.covered) requestGuestMerge(true, trips);
+  try {
+    const request = readMergeRequest();
+    if (request && JSON.stringify(request.trips) === JSON.stringify(saved.previous)) {
+      sessionStorage.setItem(requestKey, JSON.stringify({ ...request, trips }));
+    }
+  } catch {}
   return draft;
 }
 
@@ -70,7 +114,7 @@ async function fingerprint(trip: Trip) {
 
 interface Attempt { guestId: string; targetId: string; before: string; sent: string }
 
-export async function prepareGuestMerge(account: Trip[], guest: Trip[], copyTitle: (title: string) => string) {
+export async function prepareGuestMerge(account: Trip[], guest: Trip[], copyTitle: (title: string) => string, journalId: string) {
   const changed: Trip[] = [];
   let copies = 0;
   if (!guest.length) return { changed, copies };
@@ -84,16 +128,21 @@ export async function prepareGuestMerge(account: Trip[], guest: Trip[], copyTitl
   if (!stillApproved(stored.trips)) throw new GuestConflict(stored);
   const previous = stored.attempts;
   if (!Array.isArray(previous)) throw Error('השמירה נכשלה');
+  // Unscoped fingerprints from older clients cannot identify a destination journal.
+  const prefix = journalId + '.';
+  const inJournal = (attempt: unknown): attempt is Record<string, unknown> =>
+    isRecord(attempt) && typeof attempt.sent === 'string' && attempt.sent.startsWith(prefix);
+  const journalFingerprint = async (trip: Trip) => prefix + await fingerprint(trip);
   const attempts: Attempt[] = [];
   for (const draft of guest) {
     let next = draft;
     const existing = account.find(trip => trip.id === draft.id);
     let replace: Trip | undefined;
     for (const attempt of previous) {
-      if (!isRecord(attempt) || attempt.guestId !== draft.id) continue;
+      if (!inJournal(attempt) || attempt.guestId !== draft.id) continue;
       const target = account.find(trip => trip.id === attempt.targetId);
       if (!target) continue;
-      const hash = await fingerprint(target);
+      const hash = await journalFingerprint(target);
       // Only update the version previously submitted or its unchanged predecessor.
       if (hash === attempt.sent || hash === attempt.before) {
         replace = target;
@@ -106,8 +155,8 @@ export async function prepareGuestMerge(account: Trip[], guest: Trip[], copyTitl
       next = { ...draft, id: 'guest-' + await fingerprint(draft), title: copyTitle(draft.title) };
       if (account.some(trip => trip.id === next.id)) continue;
     }
-    const sent = await fingerprint(next);
-    const before = replace ? await fingerprint(replace) : '';
+    const sent = await journalFingerprint(next);
+    const before = replace ? await journalFingerprint(replace) : '';
     attempts.push({ guestId: draft.id, targetId: next.id, before, sent });
     if (sent === before) continue;
     if (replace) account[account.indexOf(replace)] = next;
@@ -122,7 +171,7 @@ export async function prepareGuestMerge(account: Trip[], guest: Trip[], copyTitl
       if (!Array.isArray(record.attempts)) throw Error('השמירה נכשלה');
       const approvedIds = new Set(guest.map(trip => trip.id));
       record.attempts = [
-        ...record.attempts.filter(item => !isRecord(item) || !approvedIds.has(String(item.guestId))),
+        ...record.attempts.filter(item => !inJournal(item) || !approvedIds.has(String(item.guestId))),
         ...attempts
       ];
       return { write: true, result: null };
