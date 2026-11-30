@@ -461,10 +461,13 @@ export function mergeStops(trip: Trip, incoming: readonly unknown[], restoredIds
         restoredIds.set(stop.id, sameId.id);
       }
       const saved = repeated ?? (sameId?.date === stop.date && normalized(sameId.name) === normalized(stop.name) ? sameId : undefined);
+      let outcome = saved && stop.photoRefs ? linkPhotoReferences(saved, stop, true) : 'skipped';
+      if (saved && outcome === 'linked' && !saved.sources.includes('photo')) saved.sources.push('photo');
       if (saved?.kind === 'uncertain' && !saved.reviewReason && stop.reviewReason) {
         saved.reviewReason = stop.reviewReason;
-        result.linked++;
-      } else result.skipped++;
+        outcome = 'linked';
+      }
+      result[outcome]++;
       continue;
     }
     // Backup records without references have only their own ID to identify them on a repeat restore.

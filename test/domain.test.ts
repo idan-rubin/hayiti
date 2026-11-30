@@ -202,6 +202,18 @@ await test('a version 1 photo pin keeps its photographs, and a charge joining it
   assert.deepEqual([pin.refs, pin.photoRefs], [['charge'], ['p1', 'p2', 'p3']]);
 });
 
+await test('a restored stop whose charge is already saved still brings its photographs, without a second charge', () => {
+  const trip = sample();
+  trip.stops = [];
+  const visit = { id: 'cafe', name: 'Cafe', date: trip.start, xy: [0, 4], sources: ['card'], refs: ['tx'], count: 1 };
+  mergeStops(trip, [visit]);
+  const backedUp = { ...visit, sources: ['card', 'photo'], photoRefs: ['p1', 'p2'] };
+  assert.deepEqual(mergeStops(trip, [backedUp], new Map()), { added: 0, linked: 1, skipped: 0 });
+  const [saved] = trip.stops;
+  assert.deepEqual([saved.sources, saved.refs, saved.photoRefs, saved.count], [['card', 'photo'], ['tx'], ['p1', 'p2'], 1]);
+  assert.equal(mergeStops(trip, [backedUp], new Map()).skipped, 1);
+});
+
 await test('earliest capture wins for an unsorted batch and for a later import within the same minute', () => {
   const trip = sample();
   trip.stops = [];
