@@ -674,7 +674,7 @@ await test('over a sheet the map style is in the menu and the legend shows only 
   }
 });
 
-await test('the whole trip is summed up as its photographs, its charges, its days and the distance along its pins', async () => {
+await test('the whole trip is one route from its start to its end, summed up as photographs, charges, days and distance', async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
@@ -691,6 +691,8 @@ await test('the whole trip is summed up as its photographs, its charges, its day
     const meters = distanceMeters(stops[0].xy, stops[1].xy) + distanceMeters(stops[1].xy, stops[2].xy);
     const km = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(meters / 1000);
     assert.equal(await page.locator('#count').innerText(), `1,203 photos · 2,500 charges · 2 days · ${km} km`);
+    assert.deepEqual(await page.locator('.route-end').allInnerTexts(), ['Start', 'End']);
+    assert.equal(await page.locator('.leaflet-overlay-pane path').count(), 2);
   } finally {
     await browser.close();
   }

@@ -697,6 +697,18 @@ function draw() {
       recorded ? quantity(recorded, recorded === 1 ? ' יום' : ' ימים', 'day', 'days') : '',
       meters ? distanceLabel(meters) : ''
     ].filter(Boolean).join(' · ');
+    let last: Point | undefined;
+    for (const { stops } of routes) {
+      const points = stops.flatMap(stop => stop.xy ? [stop.xy] : []);
+      if (last && points.length) drawLeg(last, points[0], undefined, locate, themeColor('--muted'));
+      last = points.at(-1) ?? last;
+    }
+    if (path.length > 1) {
+      for (const [xy, end, name] of [[path[0], 'start', ui('Start', 'התחלה')], [last!, 'end', ui('End', 'סיום')]] as const) {
+        const icon = L.divIcon({ className: 'route-end ' + end, html: '<span>' + name + '</span>', iconSize: [0, 0], iconAnchor: [0, 0] });
+        L.marker(locate(xy), { icon, title: name, alt: name, interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(overlay);
+      }
+    }
   }
   let baseDrawn = false;
   const tripDays = overview ? dateRange(trip) : [];

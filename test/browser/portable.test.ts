@@ -1024,7 +1024,7 @@ await test('Google Pins belong to the selected day or the whole trip without joi
     await toggleWholeTrip(page);
     assert.equal(await scope.getAttribute('aria-checked'), 'true');
     assert.deepEqual(await names(), ['Bell tower · Google Pin', 'Hidden cove · Google Pin', 'Old quay · Google Pin']);
-    assert.equal(await routePaths.count(), 2, 'two daily walks stay separate across the overnight gap');
+    assert.equal(await routePaths.count(), 3, 'two daily walks and the link between the days');
     await page.locator('.google-pin[title="Hidden cove · Google Pin"]').click();
     const popup = page.locator('.google-pin-popup').filter({ hasText: 'Hidden cove' });
     await popup.getByText('Google save date unavailable').waitFor();

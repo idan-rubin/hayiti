@@ -173,6 +173,12 @@ summary { cursor: pointer }
 .pin.day-6 { background: var(--day-6) }
 .pin.home { background: var(--clay) }
 .pin.soft { border-style: dashed }
+.route-end span {
+  position: absolute; bottom: 18px; left: 0; translate: -50% 0; padding: 1px 8px;
+  border: 2px solid var(--white); border-radius: var(--pill); background: var(--leaf); box-shadow: var(--shadow-s);
+  color: var(--white); font-size: var(--small); font-weight: 650; white-space: nowrap;
+}
+.route-end.end span { background: var(--bad-line) }
 .pin:focus { outline: 2px solid var(--pine) }
 .pin-source {
   position: absolute; inset-inline-end: -8px; bottom: -5px;

@@ -147,6 +147,9 @@ declare const L: {
     icon: object;
     title: string;
     alt: string;
+    interactive?: boolean;
+    keyboard?: boolean;
+    zIndexOffset?: number;
   }): MapMarker;
   polyline(points: Coordinates[], options: {
     pane: string;
