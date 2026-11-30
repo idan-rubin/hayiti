@@ -11,7 +11,7 @@ import { createDateReel } from './date-reel.ts';
 import { createSheet, sheetLayout } from './sheet.ts';
 import { fitPadding } from './map-fit.ts';
 import { enableWheelZoom } from './map-zoom.ts';
-import { cleanTrip, cleanStop, mergeGooglePins, removeGooglePin, restoreGooglePin, mergeStops, combineEvidence, journalCharacterLimit, unidentifiedMerchant } from '../domain/core.ts';
+import { cleanTrip, cleanStop, distanceMeters, mergeGooglePins, removeGooglePin, restoreGooglePin, mergeStops, combineEvidence, journalCharacterLimit, photoCount, unidentifiedMerchant } from '../domain/core.ts';
 import { importEvidencePackage, prepareTripBackup, importCsv, importIcs, pastedStop } from '../domain/importers.ts';
 import { checkGuestBackup, discardGuest, onGuestChange, guestMergeRequested, requestGuestMerge, hasLegacyGuestTrips } from './guest-draft.ts';
 import { prepareApproximateLocation, updateRoutesForStopEdit } from '../domain/stop-location.ts';
@@ -469,7 +469,8 @@ const { setDates, showWholeTrip } = createDateReel($('dayReel'), $('tripDate'), 
   document.querySelector<HTMLElement>('.listbody')!.scrollTop = 0;
 });
 function distanceLabel(meters: number) {
-  return meters < 1000 ? Math.max(1, Math.round(meters / 10) * 10) + t(' מ׳') : dateFormats[language].distance.format(meters / 1000) + t(' ק״מ');
+  const km = meters / 1000;
+  return meters < 1000 ? Math.max(1, Math.round(meters / 10) * 10) + t(' מ׳') : dateFormats[language].distance.format(km < 100 ? km : Math.round(km)) + t(' ק״מ');
 }
 function showDailyStats(stats: ReturnType<typeof walkingStats>) {
   const { trip } = session;
@@ -530,7 +531,8 @@ function appendStopRow(s: Stop, i: number, list: Stop[], number: string) {
   col.append(heading);
   const hints = [s.time, s.address, s.band, s.approx ? t('מיקום משוער') : ''].filter(Boolean);
   col.append(dom('div', hints.join(' · '), 'meta'));
-  const evidence = [...(s.sources || []).map(k => t(label[k])), s.count ? quantity(s.count, ' חיובים', 'charge', 'charges') : '', s.photos?.length ? quantity(s.photos.length, ' תמונות', 'photo', 'photos') : ''].filter(Boolean).join(' · ');
+  const captures = photoCount(s);
+  const evidence = [...(s.sources || []).map(k => k === 'photo' && captures ? quantity(captures, ' תמונות', 'photo', 'photos') : t(label[k])), s.count ? quantity(s.count, ' חיובים', 'charge', 'charges') : '', s.photos?.length ? quantity(s.photos.length, ' תמונות', 'photo', 'photos') : ''].filter(Boolean).join(' · ');
   if (evidence) col.append(dom('span', evidence, 'src'));
   if (s.notes) col.append(dom('div', s.notes, 'meta'));
   const actions = dom('div', undefined, 'tools');
@@ -684,7 +686,29 @@ function draw() {
   $('listTitle').textContent = overview ? ui('Trip days', 'ימי הטיול') : t('תחנות בדרך');
   if (overview) {
     $('dayStats').hidden = true;
-    $('count').textContent = '';
+    const path = routes.flatMap(route => route.stops.flatMap(stop => stop.xy ? [stop.xy] : []));
+    const meters = path.reduce((sum, xy, i) => i ? sum + distanceMeters(path[i - 1], xy) : 0, 0);
+    const total = (count: (stop: Stop) => number) => trip.stops.reduce((sum, stop) => sum + count(stop), 0);
+    const captures = total(photoCount), charges = total(stop => stop.count);
+    const recorded = new Set(trip.stops.filter(stop => stop.kind !== 'origin').map(stop => stop.date)).size;
+    $('count').textContent = [
+      captures ? quantity(captures, ' תמונות', 'photo', 'photos') : '',
+      charges ? quantity(charges, ' חיובים', 'charge', 'charges') : '',
+      recorded ? quantity(recorded, recorded === 1 ? ' יום' : ' ימים', 'day', 'days') : '',
+      meters ? distanceLabel(meters) : ''
+    ].filter(Boolean).join(' · ');
+    let last: Point | undefined;
+    for (const { stops } of routes) {
+      const points = stops.flatMap(stop => stop.xy ? [stop.xy] : []);
+      if (last && points.length) drawLeg(last, points[0], undefined, locate, themeColor('--muted'));
+      last = points.at(-1) ?? last;
+    }
+    if (path.length > 1) {
+      for (const [xy, end, name] of [[path[0], 'start', ui('Start', 'התחלה')], [last!, 'end', ui('End', 'סיום')]] as const) {
+        const icon = L.divIcon({ className: 'route-end ' + end, html: '<span>' + name + '</span>', iconSize: [0, 0], iconAnchor: [0, 0] });
+        L.marker(locate(xy), { icon, title: name, alt: name, interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(overlay);
+      }
+    }
   }
   let baseDrawn = false;
   const tripDays = overview ? dateRange(trip) : [];

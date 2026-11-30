@@ -45,7 +45,8 @@ await test('an older browser cannot strip fields from a newer journal with a ful
   delete oldTrip.stops[0].photoAnchor;
   delete oldTrip.stops[0].edited;
   delete oldTrip.stops[0].reviewReason;
-  for (const version of [undefined, 0, schemaVersion + 1, '1', null]) {
+  delete oldTrip.stops[0].photoRefs;
+  for (const version of [undefined, 0, schemaVersion - 1, schemaVersion + 1, '1', null]) {
     const response = await web(bucket, { trips: [oldTrip], rev, ...(version === undefined ? {} : { schemaVersion: version }) });
     assert.equal(response.status, 426);
     assert.match((await response.json()).error, /reload/i);
@@ -53,6 +54,14 @@ await test('an older browser cannot strip fields from a newer journal with a ful
     assert.equal(after?.etag, before.etag);
     assert.equal(await after?.text(), await before.text());
   }
+});
+
+await test('a stored version 1 journal is read with a photo pin\'s photographs in their own field', async () => {
+  const bucket = new MemoryBucket();
+  const stop = { id: 'pin', name: 'Camera pin', date: '2026-06-14', xy: [51.92, 4.48], sources: ['photo'], refs: ['p1', 'p2'] };
+  await bucket.put(key, JSON.stringify({ schemaVersion: 1, trips: [{ id: 'city', title: 'City trip', start: '2026-06-14', end: '2026-06-15', stops: [stop] }] }));
+  const [pin] = (await loadState(bucket, owner)).trips[0].stops;
+  assert.deepEqual([pin.refs, pin.photoRefs], [[], ['p1', 'p2']]);
 });
 
 await test('a current browser reads and saves the versioned format without losing metadata', async () => {

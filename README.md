@@ -76,7 +76,7 @@ The orange dashed line shows the taxi ride. Taxi pins show approximate locations
 - **Numbered stops** appear in order, each with a pin. Select a stop in the list to open its pin details. A solid green line shows an estimated walk. An orange dashed line shows a taxi ride. A green dashed line shows the order when the route between stops is unknown.
 - **More about this day** holds what could not be placed: places without a pin, visits to confirm and remote purchases.
 - **The date reel** under the trip's name turns from day to day, like the wheel of a slot machine. The arrow beside it lists every date and what is recorded for it.
-- **Whole trip**, in the menu at the end of the bar, shows every day on one map, each day's pins and route in its own color. The same menu row leads back to the day.
+- **Whole trip**, in the menu at the end of the bar, shows every day on one map, each day's pins and route in its own color. A dashed line links one day to the next, from **Start** to **End**, and one line sums the trip up: photos, charges, days and the distance from pin to pin. The same menu row leads back to the day.
 - **Map style** in the menu switches between streets, satellite imagery and terrain.
 - **Edit anything.** Drag a stop by its dotted handle on a phone or computer, or use the up and down arrows. Choose **Edit details** in the pin popup to fix a time or an address or mark a location as approximate.
 

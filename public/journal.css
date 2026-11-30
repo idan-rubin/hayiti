@@ -173,6 +173,12 @@ summary { cursor: pointer }
 .pin.day-6 { background: var(--day-6) }
 .pin.home { background: var(--clay) }
 .pin.soft { border-style: dashed }
+.route-end span {
+  position: absolute; bottom: 18px; left: 0; translate: -50% 0; padding: 1px 8px;
+  border: 2px solid var(--white); border-radius: var(--pill); background: var(--leaf); box-shadow: var(--shadow-s);
+  color: var(--white); font-size: var(--small); font-weight: 650; white-space: nowrap;
+}
+.route-end.end span { background: var(--bad-line) }
 .pin:focus { outline: 2px solid var(--pine) }
 .pin-source {
   position: absolute; inset-inline-end: -8px; bottom: -5px;
@@ -344,6 +350,7 @@ main > .listcard { flex: 1 1 auto; display: flex; flex-direction: column; min-he
 .listhead { flex-wrap: nowrap; align-items: baseline; gap: 10px; padding: 12px 16px 0 }
 .listhead h2 { min-width: 0; overflow-wrap: anywhere }
 #count { flex: none; color: var(--muted); font-size: var(--small); white-space: nowrap }
+body.trip-overview .listhead { flex-wrap: wrap; row-gap: 0 }
 .day-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 2px 16px 8px }
 #dayStats { flex: 1 1 12rem; min-width: 0; color: var(--pine); font-size: var(--small) }
 #dayStats summary { width: fit-content; max-width: 100%; border-radius: var(--radius-s); line-height: 1.35 }

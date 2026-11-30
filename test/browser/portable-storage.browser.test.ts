@@ -200,6 +200,24 @@ await test('a legacy write arriving during a modern edit causes a visible confli
   } finally { await browser.close(); }
 });
 
+await test('a version 1 portable journal opens in the current file with its photographs counted', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await host(page);
+    await page.goto(origin + '/old.html');
+    await seedLegacy(page, JSON.stringify({ trips: [seedTrip()] }), 'local');
+    await page.goto(origin + '/new.html?lang=en');
+    await page.locator('#title').filter({ hasText: 'Original journal' }).waitFor();
+    const pin = { id: 'pin', name: 'Camera pin', date, xy: [51.92, 4.48], sources: ['photo'], refs: ['p1', 'p2'] };
+    await patchPortableRecord(page, { schemaVersion: 1, trips: [{ ...seedTrip(), stops: [pin] }] });
+    await page.reload();
+    await page.locator('#stops > li', { hasText: '2 photos' }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
 await test('future canonical and legacy portable schemas are retained without opening an editable empty journal', async () => {
   const browser = await chromium.launch();
   try {
@@ -208,7 +226,7 @@ await test('future canonical and legacy portable schemas are retained without op
       const page = await context.newPage();
       await host(page);
       await page.goto(origin + '/old.html');
-      const future = { schemaVersion: 2, trips: [{ ...seedTrip(), futureField: { keep: 'exactly' } }] };
+      const future = { schemaVersion: 99, trips: [{ ...seedTrip(), futureField: { keep: 'exactly' } }] };
       if (storage === 'canonical') {
         await seedLegacy(page, JSON.stringify({ trips: [seedTrip()] }), 'local');
         await page.goto(origin + '/new.html?lang=en');

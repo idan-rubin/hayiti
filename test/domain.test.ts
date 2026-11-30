@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanTrip, mergeGooglePins, removeGooglePin, restoreGooglePin, mergeStops, safeDate } from '../src/domain/core.ts';
+import { cleanTrip, mergeGooglePins, photoCount, removeGooglePin, restoreGooglePin, mergeStops, safeDate } from '../src/domain/core.ts';
 import { shareableTrip } from '../src/domain/share-format.ts';
 import { importCsv, importEvidencePackage, importIcs, prepareTripBackup } from '../src/domain/importers.ts';
 import { dayDetails, indexEdges, routeStops, suggest, walkingStats } from '../src/domain/daily-route.ts';
@@ -172,9 +172,46 @@ await test('photo metadata imports reuse fixed daily pins across batches and ret
   assert.deepEqual(trip.stops[0].xy, first.xy);
   assert.equal(mergeStops(trip, [nearby]).skipped, 1);
   assert.equal(mergeStops(trip, [{ ...nearby, refs: ['p2', 'p3'] }]).linked, 1);
-  assert.deepEqual(trip.stops[0].refs, ['p1', 'p2', 'p3']);
+  assert.deepEqual(trip.stops[0].photoRefs, ['p1', 'p2', 'p3']);
   assert.equal(mergeStops(trip, [photo('beyond-anchor', 105), photo('far', 500)]).added, 2);
   assert.equal(mergeStops(trip, [photo('another-day', 0, trip.end)]).added, 1);
+});
+
+await test('a pin counts every photograph taken there once, across batches and retries', () => {
+  const trip = sample();
+  trip.stops = [];
+  const batch = (from: number, to: number) => ({
+    name: 'Photo location', date: trip.start, xy: [0, 4], sources: ['photo'], refs: Array.from({ length: to - from }, (_, i) => 'p' + (from + i))
+  });
+  mergeStops(trip, [batch(0, 150)]);
+  mergeStops(trip, [batch(100, 250)]);
+  assert.equal(mergeStops(trip, [batch(0, 150)]).skipped, 1);
+  assert.equal(trip.stops.length, 1);
+  assert.equal(photoCount(cleanTrip(trip).stops[0]), 250);
+});
+
+await test('a version 1 photo pin keeps its photographs, and a charge joining it leaves their count alone', () => {
+  const trip = sample();
+  trip.stops = [];
+  mergeStops(trip, [{ name: 'Camera pin', date: trip.start, xy: [0, 4], sources: ['photo'], refs: ['p1', 'p2'] }]);
+  const pin = trip.stops[0];
+  assert.deepEqual([pin.refs, pin.photoRefs], [[], ['p1', 'p2']]);
+  assert.equal(mergeStops(trip, [{ name: 'Camera pin', date: trip.start, sources: ['card'], refs: ['charge'], count: 1 }]).linked, 1);
+  assert.deepEqual([pin.refs, photoCount(pin), cleanTrip(trip).stops[0].photoRefs], [['charge'], 2, ['p1', 'p2']]);
+  assert.equal(mergeStops(trip, [{ name: 'Camera pin', date: trip.start, sources: ['photo'], refs: ['p2', 'p3'] }]).linked, 1);
+  assert.deepEqual([pin.refs, pin.photoRefs], [['charge'], ['p1', 'p2', 'p3']]);
+});
+
+await test('a restored stop whose charge is already saved still brings its photographs, without a second charge', () => {
+  const trip = sample();
+  trip.stops = [];
+  const visit = { id: 'cafe', name: 'Cafe', date: trip.start, xy: [0, 4], sources: ['card'], refs: ['tx'], count: 1 };
+  mergeStops(trip, [visit]);
+  const backedUp = { ...visit, sources: ['card', 'photo'], photoRefs: ['p1', 'p2'] };
+  assert.deepEqual(mergeStops(trip, [backedUp], new Map()), { added: 0, linked: 1, skipped: 0 });
+  const [saved] = trip.stops;
+  assert.deepEqual([saved.sources, saved.refs, saved.photoRefs, saved.count], [['card', 'photo'], ['tx'], ['p1', 'p2'], 1]);
+  assert.equal(mergeStops(trip, [backedUp], new Map()).skipped, 1);
 });
 
 await test('earliest capture wins for an unsorted batch and for a later import within the same minute', () => {
@@ -223,7 +260,7 @@ await test('a pin the traveler timed or placed keeps collecting photos and stays
   assert.equal(mergeStops(trip, [first]).skipped, 1);
   assert.equal(mergeStops(trip, [photo('earlier', '13:50', 60)]).linked, 1);
   const saved = cleanTrip(trip).stops[0];
-  assert.deepEqual([saved.time, saved.xy, saved.refs, saved.edited], ['14:30', placed, ['first', 'earlier'], true]);
+  assert.deepEqual([saved.time, saved.xy, saved.photoRefs, saved.edited], ['14:30', placed, ['first', 'earlier'], true]);
 });
 
 await test('a photo retry follows its stable reference to the corrected day', () => {
@@ -239,7 +276,7 @@ await test('a photo retry follows its stable reference to the corrected day', ()
   const attached = { ...photo, photos: ['data:image/jpeg;base64,/9j/AAAA'], refs: ['asset', 'attachment-ref'] };
   assert.deepEqual(mergeStops(trip, [attached, { ...photo, xy: null, refs: ['attachment-ref'] }]), { added: 0, linked: 1, skipped: 1 });
   assert.equal(trip.stops.length, 1);
-  assert.deepEqual([corrected.date, corrected.time, corrected.xy, corrected.refs], [trip.end, '12:00', [0.001, 4], ['asset', 'related', 'attachment-ref']]);
+  assert.deepEqual([corrected.date, corrected.time, corrected.xy, corrected.photoRefs], [trip.end, '12:00', [0.001, 4], ['asset', 'related', 'attachment-ref']]);
   assert.equal(mergeStops(trip, [{ ...photo, xy: corrected.xy, refs: ['different-asset'] }]).added, 1);
 });
 

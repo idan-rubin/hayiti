@@ -1,5 +1,5 @@
 import { cleanTrip, isRecord, type Trip } from '../domain/core.ts';
-import { JournalSchemaError, journalSchemaVersion, requireJournalSchema } from '../domain/journal-schema.ts';
+import { JournalSchemaError, journalSchemaVersion, requireStoredSchema } from '../domain/journal-schema.ts';
 
 export const guestKey = 'hayiti-unsigned-journal';
 export const legacyGuestMarker = '{"hayitiUpgradeRequired":true}';
@@ -97,7 +97,7 @@ function parseTrips(value: unknown): Trip[] {
   catch { throw new UnreadableDraft(); }
 }
 function recordOf(value: unknown): GuestRecord {
-  requireJournalSchema(isRecord(value) ? value.schemaVersion : undefined);
+  requireStoredSchema(isRecord(value) ? value.schemaVersion : undefined);
   if (!isRecord(value) || typeof value.version !== 'string' || !value.version || !Array.isArray(value.importedTabs)
     || !value.importedTabs.every((item: unknown) => typeof item === 'string')) {
     unreadableTarget = { canonical: JSON.stringify(value) };
@@ -160,7 +160,7 @@ async function legacySource(kind: LegacySource['kind'], storage: Storage): Promi
   let trips: Trip[];
   try {
     value = JSON.parse(raw);
-    requireJournalSchema(isRecord(value) ? value.schemaVersion : undefined, true);
+    requireStoredSchema(isRecord(value) ? value.schemaVersion : undefined, true);
     trips = parseTrips(value);
   } catch (error) {
     if (error instanceof JournalSchemaError) throw error;
@@ -336,7 +336,7 @@ export async function discardUnreadableGuest() {
       request.onsuccess = () => {
         try {
           if (request.result !== undefined) {
-            requireJournalSchema(isRecord(request.result) ? request.result.schemaVersion : undefined);
+            requireStoredSchema(isRecord(request.result) ? request.result.schemaVersion : undefined);
             if (target.canonical !== JSON.stringify(request.result)) return;
           } else if (target.canonical !== undefined) return;
           if (request.result === undefined || target.canonical !== undefined) {

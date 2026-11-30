@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { chromium, type Page, type Route } from 'playwright-core';
 import { build } from 'esbuild';
 import { cleanTrip } from '../../src/domain/core.ts';
+import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
 import { journalAPI } from '../../src/server/journal-api.ts';
 import { loadState } from '../../src/server/storage.ts';
 import { legacyGuestMarker, temporaryGuestKey } from '../../src/web/guest-storage.ts';
@@ -441,6 +442,26 @@ await test('sign-in removes migrated legacy plaintext and replaying its old snap
   }
 });
 
+await test('a version 1 guest journal opens in the current app, which saves it as the current version', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await hostGuest(page);
+    await page.goto(origin + '/journal.html?lang=en');
+    await page.locator('#newTrip:not([disabled])').waitFor();
+    const pin = { id: 'pin', name: 'Camera pin', date, xy: [52.37, 4.89], sources: ['photo'], refs: ['p1', 'p2'] };
+    await patchGuestRecord(page, { schemaVersion: 1, trips: [{ ...trip('old'), stops: [pin] }] });
+    await page.reload();
+    await page.locator('#stops > li', { hasText: '2 photos' }).waitFor();
+    await createTemporaryTrip(page, 'Second');
+    const saved = await readGuestRecord(page);
+    assert.equal(saved?.schemaVersion, journalSchemaVersion);
+    assert.deepEqual(saved?.trips.find(saved => saved.id === 'old')?.stops[0].photoRefs, ['p1', 'p2']);
+  } finally {
+    await browser.close();
+  }
+});
+
 await test('an unsupported guest schema is preserved and cannot be replaced by an older client', async () => {
   const browser = await chromium.launch();
   try {
@@ -448,7 +469,7 @@ await test('an unsupported guest schema is preserved and cannot be replaced by a
     await hostGuest(page);
     await page.goto(origin + '/journal.html?lang=en');
     await page.locator('#newTrip:not([disabled])').waitFor();
-    await patchGuestRecord(page, { schemaVersion: 2, trips: [{ ...trip('future'), futureField: { keep: 'exactly' } }] });
+    await patchGuestRecord(page, { schemaVersion: 99, trips: [{ ...trip('future'), futureField: { keep: 'exactly' } }] });
     const future = await readGuestRecord(page);
     await page.reload();
     await page.locator('#retryLoad, #discardDraft').filter({ visible: true }).first().waitFor();
