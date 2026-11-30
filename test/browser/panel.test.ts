@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, type Page } from 'playwright-core';
+import { distanceMeters, type Point } from '../../src/domain/core.ts';
 import { journalSchemaVersion } from '../../src/domain/journal-schema.ts';
 import { seedLegacyGuestOnce } from './guest-storage-helpers.ts';
 import { chooseLanguage, openMenu, restSheet, toggleWholeTrip } from './journal-controls.ts';
@@ -668,6 +669,28 @@ await test('over a sheet the map style is in the menu and the legend shows only 
     await page.setViewportSize({ width: 390, height: 664 });
     await waitForVisibleFocus(page, '#menu #mapStyle');
     assert.equal(await page.locator('#mapStyle').inputValue(), 'terrain');
+  } finally {
+    await browser.close();
+  }
+});
+
+await test('the whole trip is summed up as its photographs, its charges, its days and the distance along its pins', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    const pin = (id: string, date: string, time: string, xy: Point, photos: number) => ({
+      id, name: 'Photo location', date, time, xy, kind: 'visit', sources: ['photo'], refs: Array.from({ length: photos }, (_, i) => id + i)
+    });
+    const stops = [
+      pin('a', '2026-06-14', '10:00', [52.37, 4.89], 1200), pin('b', '2026-06-14', '12:00', [52.09, 5.12], 3),
+      { ...pin('c', '2026-06-16', '10:00', [51.92, 4.48], 1), name: 'Market hall', sources: ['card'], count: 2500 }
+    ];
+    await hostTrip(page, { id: 'photos', title: 'Photo trip', start: '2026-06-14', end: '2026-06-16', stops });
+    await page.locator('#stops > li', { hasText: '1,200 photos' }).waitFor();
+    await toggleWholeTrip(page);
+    const meters = distanceMeters(stops[0].xy, stops[1].xy) + distanceMeters(stops[1].xy, stops[2].xy);
+    const km = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(meters / 1000);
+    assert.equal(await page.locator('#count').innerText(), `1,203 photos · 2,500 charges · 2 days · ${km} km`);
   } finally {
     await browser.close();
   }

@@ -299,5 +299,6 @@ export const messages: Record<string, string> = {
 export const t = (value: string) => language === 'en' && Object.hasOwn(messages, value) ? messages[value] : value;
 export const displayTripTitle = (title: string) => title || t('הטיול שלי');
 export function quantity(count: number, hebrewSuffix: string, singular: string, plural: string) {
-  return language === 'he' ? count + hebrewSuffix : count + ' ' + (count === 1 ? singular : plural);
+  const number = count.toLocaleString(language);
+  return language === 'he' ? number + hebrewSuffix : number + ' ' + (count === 1 ? singular : plural);
 }

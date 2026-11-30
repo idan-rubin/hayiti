@@ -105,6 +105,7 @@ export function point(value: unknown): Point | null {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? [lat, lon] : null;
 }
 const googlePinLimit = 6500;
+const referenceLimit = 10_000;
 
 function validSavedAt(value: unknown): value is string {
   if (safeDate(value)) return true;
@@ -226,6 +227,8 @@ function hasPhotoAssetRefs(stop: Stop): boolean {
   return stop.sources.length === 1 && stop.sources[0] === 'photo' && stop.refs.length > 0;
 }
 
+export const photoCount = (stop: Stop) => hasPhotoAssetRefs(stop) ? stop.refs.length : 0;
+
 export function photoLocation(stop: Stop): stop is Stop & { xy: Point } {
   return stop.kind === 'visit' && stop.xy !== null && hasPhotoAssetRefs(stop) && !stop.photos.length && !stop.count;
 }
@@ -239,7 +242,7 @@ function knownEarlier(time: string, than: string): boolean {
 
 function linkPhotoReferences(pin: Stop, incoming: Stop, keepLocation = false): 'linked' | 'skipped' {
   // Follow the journal's persisted reference limit. Spatial deduplication still works at capacity.
-  const refs = [...new Set([...pin.refs, ...incoming.refs])].slice(0, 100);
+  const refs = [...new Set([...pin.refs, ...incoming.refs])].slice(0, referenceLimit);
   const time = incoming.captureTime || incoming.time;
   const current = pin.captureTime || pin.time;
   // A pin the traveler placed or timed by hand keeps collecting references and stays where they put it.
@@ -304,7 +307,7 @@ export function cleanStop(value: unknown): Stop {
     ...(reviewReason ? { reviewReason } : {}),
     band: text(value.band, 180),
     sources: sourceKeys,
-    refs: [...new Set(Array.isArray(value.refs) ? value.refs.map(r => text(r, 180)).filter(Boolean) : [])].slice(0, 100),
+    refs: [...new Set(Array.isArray(value.refs) ? value.refs.map(r => text(r, 180)).filter(Boolean) : [])].slice(0, referenceLimit),
     kind,
     count: typeof value.count === 'number' && Number.isSafeInteger(value.count) ? Math.min(10000, Math.max(0, value.count)) : 0,
     rank: typeof value.rank === 'number' && Number.isFinite(value.rank) ? value.rank : 0,

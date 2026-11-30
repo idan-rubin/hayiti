@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanTrip, mergeGooglePins, removeGooglePin, restoreGooglePin, mergeStops, safeDate } from '../src/domain/core.ts';
+import { cleanTrip, mergeGooglePins, photoCount, removeGooglePin, restoreGooglePin, mergeStops, safeDate } from '../src/domain/core.ts';
 import { shareableTrip } from '../src/domain/share-format.ts';
 import { importCsv, importEvidencePackage, importIcs, prepareTripBackup } from '../src/domain/importers.ts';
 import { dayDetails, indexEdges, routeStops, suggest, walkingStats } from '../src/domain/daily-route.ts';
@@ -175,6 +175,19 @@ await test('photo metadata imports reuse fixed daily pins across batches and ret
   assert.deepEqual(trip.stops[0].refs, ['p1', 'p2', 'p3']);
   assert.equal(mergeStops(trip, [photo('beyond-anchor', 105), photo('far', 500)]).added, 2);
   assert.equal(mergeStops(trip, [photo('another-day', 0, trip.end)]).added, 1);
+});
+
+await test('a pin counts every photograph taken there once, across batches and retries', () => {
+  const trip = sample();
+  trip.stops = [];
+  const batch = (from: number, to: number) => ({
+    name: 'Photo location', date: trip.start, xy: [0, 4], sources: ['photo'], refs: Array.from({ length: to - from }, (_, i) => 'p' + (from + i))
+  });
+  mergeStops(trip, [batch(0, 150)]);
+  mergeStops(trip, [batch(100, 250)]);
+  assert.equal(mergeStops(trip, [batch(0, 150)]).skipped, 1);
+  assert.equal(trip.stops.length, 1);
+  assert.equal(photoCount(cleanTrip(trip).stops[0]), 250);
 });
 
 await test('earliest capture wins for an unsorted batch and for a later import within the same minute', () => {
