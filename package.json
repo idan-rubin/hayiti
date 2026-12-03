@@ -17,7 +17,7 @@
     "test:browser": "node --test test/browser/*.test.ts"
   },
   "devDependencies": {
-    "@types/node": "26.6.10",
+    "@types/node": "26.6.11",
     "@types/sortablejs": "1.15.9",
     "esbuild": "0.28.2",
     "eslint": "10.15.0",
