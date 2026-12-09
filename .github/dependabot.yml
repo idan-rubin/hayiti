@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # ESLint and the schema tests need the TypeScript 6 compiler API.
+      # The separate typescript-native dependency supplies the TypeScript 7 CLI.
+      - dependency-name: typescript
+        versions: [">=7.0.0 <8.0.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
