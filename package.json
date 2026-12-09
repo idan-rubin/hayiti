@@ -22,7 +22,7 @@
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
     "jiti": "2.7.0",
-    "playwright-core": "1.65.1",
+    "playwright-core": "1.65.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "typescript-native": "npm:typescript@7.0.2"
