@@ -1,3 +1,7 @@
+import { journalPage } from './journal-page.ts';
+import { privacyPage } from './privacy-page.ts';
+import { supportPage } from './support-page.ts';
+import { termsPage } from './terms-page.ts';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { strToU8, zipSync } from 'fflate';
@@ -17,10 +21,7 @@ await cp('node_modules/leaflet/dist/images', output + '/vendor/images', {
 });
 // The street map library is published as a module. The journal uses it as a global, like Leaflet.
 await build({
-  stdin: {
-    contents: "import * as maplibregl from 'maplibre-gl'; Object.assign(globalThis, { maplibregl });",
-    resolveDir: '.'
-  },
+  entryPoints: ['src/web/map-library.ts'],
   bundle: true,
   minify: true,
   format: 'iife',
@@ -50,7 +51,10 @@ await build({
   platform: 'neutral',
   outfile: 'dist/server/app.mjs'
 });
-const template = await read('public/journal.html');
+await writeFile(output + '/privacy.html', privacyPage());
+await writeFile(output + '/support.html', supportPage());
+await writeFile(output + '/terms.html', termsPage());
+const template = journalPage();
 // Each inlined block is a named part, which the portable file stores once (see portableDocument).
 const script = (name: string, code: string, type = '') => {
   if (code.includes('<!--')) throw Error('An inline script cannot contain an HTML comment opener: ' + name);
