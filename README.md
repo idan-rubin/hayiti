@@ -12,6 +12,8 @@ An itinerary app keeps the plan. hayiti recovers what happened.
 
 *hayiti (הייתי) is Hebrew for “I was here.”*
 
+**Try it without signing in.** In an empty journal, choose **Try the sample trip** to see [a Thursday in Tel Aviv](#a-thursday-in-tel-aviv). Use the ↑ next to Anita Gelato to put ice cream before coffee. Watch the pins change order, then use ↓ to put coffee first again.
+
 ## The AI does the heavy lifting
 
 You choose which sources ChatGPT can use. With hayiti’s skill, ChatGPT pieces together where you went and in what order. You review the stops, make corrections, and see your day on the map.
@@ -53,15 +55,17 @@ A charge might name a café chain. A photo you took there that morning can help 
 
 ## Start with one day
 
-**With ChatGPT.** Connect hayiti in ChatGPT, then ask:
+**With hayiti connected in ChatGPT.** Ask about a trip in your own words.
 
 > Map my trip to Tel Aviv last week. I stayed near the market. Use my photos, receipts and calendar to work out where I went each day.
 
 ChatGPT asks for anything missing, such as the dates or where you stayed. It cross-checks the sources you authorize, shows you the stops, and saves the ones you approve. Open the web app with the same account to see your days. ChatGPT accesses your photos through its app, or through the browser if needed, with your guidance. ChatGPT can map a photo from its capture time and coordinates. If you attach the photo to a stop yourself, hayiti saves the image in your private journal. Shared routes leave it out. For purchases, ChatGPT can use its [Finances tab](https://chatgpt.com/finances/).
 
-**Without an account.** In the web app or the portable journal, choose **New trip**, the ＋ beside the trip name, and enter a name and dates. Open **Sources and import**, select the sources to include, and choose **Copy sync request**. Paste the request into your conversation, then import the file ChatGPT returns under **Files**.
+**Check a correction.** If two stops are out of order, swap them in the signed-in journal. Once the change is saved, ask ChatGPT to read that day again and tell you which came first. The map and ChatGPT share one trip record. That’s the idea behind [Agentic Skins](https://github.com/idan-rubin/agentic-skins).
 
-**By hand.** Choose **New trip**, pick a day, choose **+ Stop** and enter a place. You can also import a transaction file (`.csv`), a calendar file (`.ics`) or an email (`.eml`).
+**Without the hayiti plugin.** In the web app or the portable journal, choose **Start a new trip** or the ＋ beside the trip name, and enter a name and dates. Open **Sources and import**, select the sources to include, and choose **Copy sync request**. Paste the request into your conversation, then import the file ChatGPT returns under **Files**.
+
+**By hand.** Pick a day in your trip, choose **+ Stop** and enter a place. You can also import a transaction file (`.csv`), a calendar file (`.ics`) or an email (`.eml`).
 
 ## A Thursday in Tel Aviv
 
