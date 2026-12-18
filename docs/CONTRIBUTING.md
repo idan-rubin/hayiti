@@ -42,3 +42,7 @@ npm run test:browser
 - `npm run check` verifies the TypeScript source policy, type checking and ESLint, runs the domain and server tests, and builds the portable and hosted artifacts.
 - `npm run test:browser` runs the portable and hosted journals in Chromium against local fixtures, with outside network requests blocked.
 - Before merging, the branch must be up to date with `main`, and **Verify hayiti**, **Scan TypeScript** and **CodeQL** must pass on GitHub. [CI workflow](../.github/workflows/ci.yml) · [CodeQL workflow](../.github/workflows/codeql.yml)
+
+## Page source
+
+Author page structure in the typed `scripts/*-page.ts` functions. Use strict TypeScript for behavior, tests, and build tools, and plain CSS for styles. The build produces the browser documents, bundles, and portable export in `dist/`. Keep generated files out of Git.
