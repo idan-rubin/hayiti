@@ -13,3 +13,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # CodeQL requires init and analyze to use the same version.
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
